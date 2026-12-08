@@ -1,0 +1,128 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  body{font:13px system-ui,sans-serif;width:420px;margin:0;padding:12px;color:#1a1a1a}
+  h3{margin:0 0 8px;font-size:16px;font-weight:600}
+  label{display:block;font-size:11px;color:#555;margin-top:8px;font-weight:500}
+  input,select{width:100%;box-sizing:border-box;padding:6px;font-size:13px;border:1px solid #ddd;border-radius:3px}
+  input:focus,select:focus{outline:none;border-color:#1a73e8;box-shadow:0 0 0 2px rgba(26,115,232,0.1)}
+  .row{display:flex;gap:8px}.row>div{flex:1}
+  #flags{margin-top:8px;padding:8px;border-radius:4px;font-size:12px}
+  .ok{background:#e6f4ea;color:#137333;border-left:3px solid #137333}
+  .bad{background:#fce8e6;color:#b3261e;border-left:3px solid #b3261e}
+  .warn{background:#fff4e5;color:#8a5200;border-left:3px solid #f9ab00}
+  #msg{padding:8px;border-radius:4px;margin-bottom:10px;border-left:3px solid #f9ab00}
+  button{margin-top:10px;width:100%;padding:10px;font-size:14px;cursor:pointer;background:#1a73e8;color:white;border:none;border-radius:4px;font-weight:500}
+  button:hover{background:#1557b0}
+  button:disabled{background:#ccc;cursor:not-allowed}
+  #status{margin-top:8px;font-size:12px;padding:6px;border-radius:3px}
+  .status-success{background:#e6f4ea;color:#137333}
+  .status-error{background:#fce8e6;color:#b3261e}
+  .status-info{background:#e3f2fd;color:#1565c0}
+  details{margin-top:12px;font-size:12px}
+  details > summary{cursor:pointer;color:#1a73e8;padding:6px;margin:-6px}
+  details > summary:hover{text-decoration:underline}
+  .setup-hint{background:#f8f9fa;padding:8px;border-radius:3px;margin-top:8px;font-size:11px;color:#555}
+  .sold-out-section{margin-top:12px;padding:12px;background:#ffe6e6;border-radius:4px;border-left:4px solid #ff0000}
+  .sold-out-section input{width:auto;margin-right:8px}
+  .sold-out-section label{display:inline;margin:0;font-weight:600;color:#b3261e}
+  .auto-fetch-status{margin-top:6px;font-size:11px;color:#666;padding:4px;background:#f0f0f0;border-radius:2px}
+  .auto-section{margin-top:12px;padding:10px;background:#f8f9fa;border-radius:4px;border-left:3px solid #1a73e8}
+  .auto-section h4{margin:0 0 6px;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between}
+  .auto-section .toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:#1a1a1a;margin:0;cursor:pointer}
+  .auto-section .toggle input{width:auto;margin:0}
+  .auto-line{font-size:12px;color:#333;margin-top:4px}
+  .auto-line .muted{color:#666}
+  #auto-run{margin-top:8px;padding:7px;font-size:13px}
+  #auto-failures{margin:6px 0 0;padding-left:18px;font-size:11px;color:#b3261e}
+  #auto-failures li{margin-top:2px}
+  #auto-msg{font-size:11px;margin-top:4px}
+</style></head>
+<body>
+<h3>🏨 Housr Price Recorder V2</h3>
+<div id="msg" style="display:none"></div>
+
+<div class="auto-fetch-status" id="fetch-status"></div>
+
+<div class="row"><div><label>Site</label><select id="site"><option>housr</option><option>makemytrip</option><option>goibibo</option></select></div>
+<div><label>Property</label><select id="property"></select></div></div>
+
+<div class="row"><div><label>Check-in</label><input id="checkin" placeholder="YYYY-MM-DD"></div>
+<div><label>Check-out</label><input id="checkout" placeholder="YYYY-MM-DD"></div></div>
+
+<label>Plan / room (optional)</label><input id="plan">
+
+<div class="row"><div><label>Listed</label><input id="listed" type="number"></div>
+<div><label>Property discount</label><input id="property_discount" type="number"></div></div>
+
+<div class="row"><div><label>After discount</label><input id="after_discount" type="number"></div>
+<div><label>Taxes</label><input id="taxes" type="number"></div></div>
+
+<div class="row"><div><label>Coupon name</label><input id="coupon_name"></div>
+<div><label>Coupon amount</label><input id="coupon_amount" type="number"></div></div>
+
+<label>Final payable (as shown by the site)</label><input id="final" type="number">
+
+<div class="sold-out-section">
+  <input type="checkbox" id="sold_out">
+  <label for="sold_out">🔴 SOLD OUT - Mark property as unavailable</label>
+  <div style="font-size:11px;color:#555;margin-top:6px">When checked: Property recorded as sold out, price fields optional</div>
+</div>
+
+<div id="flags"></div>
+
+<button id="save">💾 Save to Sheet</button>
+<div id="status"></div>
+
+<div class="auto-section" id="auto-section">
+  <h4>🤖 Automatic collection
+    <label class="toggle"><input type="checkbox" id="auto-enabled"> <span id="auto-enabled-label">On</span></label>
+  </h4>
+  <div class="auto-line">Last run: <span id="auto-last">never</span></div>
+  <div class="auto-line">Schedule: daily 10 AM and <b>1 PM (priority)</b> IST · retries until 1 PM / 4 PM</div>
+  <div class="auto-line">Next run: <span id="auto-next">-</span></div>
+  <div class="auto-line muted" id="auto-error" style="font-size:11px;color:#b4232f"></div>
+  <div class="auto-line muted" style="font-size:11px">Tonight → tomorrow (IST). 10 AM: retry every 20 min (max 2). 1 PM: retry every 10 min (max 6), until 4 PM.</div>
+  <ul id="auto-failures"></ul>
+  <button id="auto-run">▶ Run now</button>
+  <div id="auto-msg"></div>
+</div>
+
+
+<details>
+<summary>⚙️ Settings</summary>
+<label>Apps Script web app URL</label>
+<input id="url" placeholder="https://script.google.com/macros/s/...">
+<div class="setup-hint">Get this from Google Apps Script deployment</div>
+
+<label>Secret token</label>
+<input id="token" type="password" placeholder="Your secret token">
+<div class="setup-hint">Set in Script Properties as TOKEN</div>
+
+<div style="margin-top:8px;padding:8px;background:#e3f2fd;border-radius:3px;font-size:11px;color:#1565c0">
+  <strong>✅ Auto-save enabled:</strong> Settings are saved automatically when you change them.
+</div>
+</details>
+
+<details>
+<summary>📊 Auto-Fetch Information</summary>
+<div style="margin-top:8px;font-size:11px;color:#555">
+  <p><strong>Auto-Fetch Features:</strong></p>
+  <ul>
+    <li>✅ Automatically detects current page</li>
+    <li>✅ Extracts prices from page content</li>
+    <li>✅ Populates property name</li>
+    <li>✅ Detects dates from URLs</li>
+    <li>✅ Identifies sold out status</li>
+  </ul>
+</div>
+</details>
+
+<details>
+<summary>📥 Export saved data</summary>
+<button id="export">Export as CSV</button>
+<div id="export-status"></div>
+</details>
+
+<script src="properties.js"></script><script src="parse.js"></script><script src="popup.js"></script><script src="popup_auto.js"></script>
+</body></html>

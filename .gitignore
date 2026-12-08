@@ -1,0 +1,36 @@
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+
+# Local auth / data files
+*.db
+*.db-shm
+*.db-wal
+*.xlsx
+*.zip
+SCRAPED_DATA_*.json
+
+# Dependencies and build output
+node_modules/
+dist/
+dist-ssr/
+out/
+.vite/
+.test-build/
+
+# Test output
+coverage/
+playwright-report/
+test-results/
+dashboard/e2e/artifacts/
+
+# Logs, editors, OS
+*.log
+tmp/
+temp/
+.vercel
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

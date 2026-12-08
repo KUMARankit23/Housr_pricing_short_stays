@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --prefix backend
+      - name: Test backend
+        run: npm test --prefix backend
+
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci --prefix dashboard
+      - name: Lint
+        run: npm run lint --prefix dashboard
+      - name: Type-check app and tests
+        run: npm run typecheck --prefix dashboard && npm run typecheck:test --prefix dashboard
+      - name: Unit and component tests
+        run: npm test --prefix dashboard
+      - name: Build
+        run: npm run build --prefix dashboard
+
+  extension-and-apps-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Extension tests
+        run: node --test extension/test/
+      - name: Apps Script tests
+        run: node apps_script/test/logic.test.js && node apps_script/test/chaos.test.js

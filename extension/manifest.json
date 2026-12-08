@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Housr Price Recorder",
+  "version": "1.1.0",
+  "description": "Automatically capture hotel prices from Housr, MakeMyTrip, and Goibibo. Save to Google Sheets or locally.",
+  "author": "Your Name",
+  "homepage_url": "https://github.com/yourusername/housr-price-recorder",
+
+  "permissions": ["activeTab", "scripting", "storage", "alarms", "tabs"],
+  "host_permissions": [
+    "https://*.makemytrip.com/*",
+    "https://*.goibibo.com/*",
+    "https://housrstays.com/*",
+    "https://*.housrstays.com/*",
+    "https://*.ipms247.com/*",
+    "https://*.letsbook.me/*",
+    "https://script.google.com/*",
+    "https://script.googleusercontent.com/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Record price from this page"
+  }
+}

@@ -1,0 +1,213 @@
+/* =====================================================================
+   Housr Dashboard: Design Tokens v2.0
+   Layers: 1) primitives  2) semantic (theme-switched)  3) scales
+   Rule: components use ONLY semantic tokens, never primitives or hex.
+   All text/background pairs verified against WCAG 2.2 AA (4.5:1 text,
+   3:1 UI components). See DESIGN_SYSTEM.md for the contrast table.
+   ===================================================================== */
+
+:root {
+  /* ---------- 1. PRIMITIVES ---------- */
+  --blue-200:#BFDBFE; --blue-400:#60A5FA; --blue-600:#2563EB; --blue-700:#1D4ED8; --blue-800:#1E40AF; --blue-900:#1E3A8A;
+  --gray-50:#F9FAFB; --gray-100:#F3F4F6; --gray-300:#D1D5DB; --gray-400:#9CA3AF; --gray-500:#6B7280;
+  --gray-600:#4B5563; --gray-700:#374151; --gray-800:#1F2937; --gray-900:#111827;
+
+  /* ---------- 3. SCALES (theme independent) ---------- */
+  /* Spacing: 4px base */
+  --space-0:0; --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px;
+  --space-6:24px; --space-8:32px; --space-10:40px; --space-12:48px;
+
+  /* Radius: one scale, no per-component exceptions */
+  --radius-sm:8px;   /* chips, checkboxes */
+  --radius-md:12px;  /* inputs */
+  --radius-lg:18px;  /* cards, panels, modals (Housr) */
+  --radius-full:9999px;
+
+  /* Typography */
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-xs:12px;  --lh-xs:16px;
+  --text-sm:13px;  --lh-sm:18px;
+  --text-base:14px;--lh-base:20px;
+  --text-md:16px;  --lh-md:24px;
+  --text-lg:20px;  --lh-lg:28px;
+  --text-xl:24px;  --lh-xl:32px;
+  --text-kpi:30px; --lh-kpi:36px;
+  --weight-regular:400; --weight-medium:500; --weight-semibold:600; --weight-bold:700; --weight-extrabold:800;
+
+  /* Layout */
+  --header-h:56px;
+  --sidebar-w:256px; --sidebar-w-collapsed:64px;
+  --content-max:1440px;
+  --touch-min:44px;           /* min tap target on coarse pointers */
+
+  /* Z-index scale */
+  --z-base:0; --z-sticky:100; --z-dropdown:200; --z-drawer:300;
+  --z-modal:400; --z-toast:500; --z-tooltip:600;
+
+  /* Motion: productivity UI, fast */
+  --dur-instant:80ms; --dur-fast:120ms; --dur-base:180ms; --dur-slow:250ms;
+  --ease-out:cubic-bezier(.2,.8,.2,1);
+  --ease-in-out:cubic-bezier(.4,0,.2,1);
+
+  /* Table density (set via data-density on <html>) */
+  --row-h:40px; --cell-py:8px; --cell-px:12px;
+}
+
+:root[data-density="compact"]     { --row-h:32px; --cell-py:4px;  --cell-px:8px; }
+:root[data-density="comfortable"] { --row-h:48px; --cell-py:12px; --cell-px:16px; }
+
+/* ---------- 2. SEMANTIC: LIGHT — Housr brand (default) ----------
+   Housr palette: canvas #FAF7F8, ink #241A24, coral #D32F45, purple #8B3A8F, teal #0B7F7A */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --brand-coral:#D32F45; --brand-purple:#8B3A8F; --brand-teal:#0B7F7A; --brand-gold:#B98B5E;
+  --brand-blush:#FDE7EA; --brand-lilac:#F3E8F4; --brand-mint:#E3F3F1;
+  --brand-gradient:linear-gradient(120deg,#E5484D 0%,#C2306B 30%,#8B3A8F 62%,#0B7F7A 100%);
+  --hero-gradient:radial-gradient(120% 140% at 0% 0%,#4A2252 0%,#2B1630 55%,#241A24 100%);
+
+  --bg-canvas:#FAF7F8;
+  --bg-surface-1:#FFFFFF;
+  --bg-surface-2:#FFFFFF;
+  --bg-surface-3:#FFFFFF;
+  --bg-hover:#F8F1F4;
+  --bg-active:#F1E5EB;
+  --bg-selected:#FDE7EA;
+  --bg-table-header:#FBF6F8;
+  --bg-input:#FFFFFF;
+  --bg-overlay:rgb(36 26 36 / .45);
+
+  --text-primary:#241A24;
+  --text-secondary:#4D3B4B;
+  --text-muted:#6B5560;
+  --text-disabled:#A8959E;
+  --text-on-action:#FFFFFF;
+  --text-on-selected:#A3203A;
+
+  --border-subtle:#F3EAEE;
+  --border-default:#EADDE2;
+  --border-control:#8C7783;
+  --border-strong:#C9B5BE;
+
+  --action-bg:#D32F45;
+  --action-bg-hover:#B8263B;
+  --action-bg-active:#9E1F32;
+  --action-text:#B8263B;
+  --focus-ring:#8B3A8F;
+
+  --success-fg:#0B7F7A; --success-bg:#E3F3F1; --success-border:rgb(11 127 122 / .30);
+  --warning-fg:#92400E; --warning-bg:#FEF3C7; --warning-border:rgb(146 64 14 / .28);
+  --danger-fg:#B4232F;  --danger-bg:#FDE7EA;  --danger-border:rgb(180 35 47 / .28);
+  --info-fg:#6E2B72;    --info-bg:#F3E8F4;    --info-border:rgb(139 58 143 / .28);
+  --neutral-fg:#4D3B4B; --neutral-bg:#F5EEF1; --neutral-border:rgb(77 59 75 / .22);
+  --danger-btn-bg:#B4232F; --danger-btn-bg-hover:#951C26;
+
+  --shadow-sm:0 1px 2px rgb(36 26 36 / .05), 0 0 0 1px var(--border-default);
+  --shadow-md:0 10px 30px -12px rgb(76 30 60 / .22), 0 0 0 1px var(--border-default);
+  --shadow-lg:0 24px 48px -16px rgb(76 30 60 / .30), 0 0 0 1px var(--border-default);
+
+  /* Data viz: Housr = coral, MakeMyTrip = purple, Goibibo = teal */
+  --chart-1:#D32F45; --chart-2:#8B3A8F; --chart-3:#0B7F7A; --chart-4:#B98B5E;
+  --chart-5:#E58A9A; --chart-6:#B57BB8; --chart-7:#5FB3AE;
+  --chart-grid:rgb(36 26 36 / .07);
+  --chart-axis:#6B5560;
+}
+
+/* ---------- 2. SEMANTIC: DARK — Housr plum ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --brand-coral:#F0646F; --brand-purple:#C27BC6; --brand-teal:#3FBDB4; --brand-gold:#D9B48C;
+  --brand-blush:rgb(240 100 111 / .14); --brand-lilac:rgb(194 123 198 / .14); --brand-mint:rgb(63 189 180 / .14);
+  --brand-gradient:linear-gradient(120deg,#F0646F 0%,#D6457E 30%,#B866BD 62%,#3FBDB4 100%);
+  --hero-gradient:radial-gradient(120% 140% at 0% 0%,#5A2A63 0%,#33193A 55%,#1C141C 100%);
+
+  --bg-canvas:#161016;
+  --bg-surface-1:#211821;
+  --bg-surface-2:#2A1F2A;
+  --bg-surface-3:#312431;
+  --bg-hover:#2C202C;
+  --bg-active:#372837;
+  --bg-selected:rgb(240 100 111 / .16);
+  --bg-table-header:#1D151D;
+  --bg-input:#1A131A;
+  --bg-overlay:rgb(0 0 0 / .6);
+
+  --text-primary:#F7EEF2;
+  --text-secondary:#DCCBD3;
+  --text-muted:#B49FAA;
+  --text-disabled:#7A6670;
+  --text-on-action:#FFFFFF;
+  --text-on-selected:#FFC2C9;
+
+  --border-subtle:#2E222E;
+  --border-default:#3A2B3A;
+  --border-control:#8A7380;
+  --border-strong:#564256;
+
+  --action-bg:#D32F45;
+  --action-bg-hover:#E5485D;
+  --action-bg-active:#B8263B;
+  --action-text:#FF8A97;
+  --focus-ring:#C27BC6;
+
+  --success-fg:#4FD1C5; --success-bg:rgb(63 189 180 / .14); --success-border:rgb(79 209 197 / .35);
+  --warning-fg:#FBBF24; --warning-bg:rgb(245 158 11 / .14); --warning-border:rgb(251 191 36 / .35);
+  --danger-fg:#FF8A97;  --danger-bg:rgb(240 100 111 / .14); --danger-border:rgb(255 138 151 / .35);
+  --info-fg:#D9A5DC;    --info-bg:rgb(194 123 198 / .14);   --info-border:rgb(217 165 220 / .35);
+  --neutral-fg:#DCCBD3; --neutral-bg:rgb(180 159 170 / .12);--neutral-border:rgb(180 159 170 / .30);
+  --danger-btn-bg:#D32F45; --danger-btn-bg-hover:#B8263B;
+
+  --shadow-sm:0 0 0 1px var(--border-default);
+  --shadow-md:0 0 0 1px var(--border-default), 0 10px 28px rgb(0 0 0 / .4);
+  --shadow-lg:0 0 0 1px var(--border-strong), 0 20px 40px rgb(0 0 0 / .55);
+
+  --chart-1:#F0646F; --chart-2:#C27BC6; --chart-3:#3FBDB4; --chart-4:#D9B48C;
+  --chart-5:#F7A3AD; --chart-6:#DDB1DF; --chart-7:#86D9D2;
+  --chart-grid:rgb(255 255 255 / .07);
+  --chart-axis:#B49FAA;
+}
+
+/* ---------- ACCESSIBILITY MODES ---------- */
+@media (prefers-contrast: more) {
+  :root { --border-default:var(--border-control); --text-muted:var(--text-secondary); }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight; }
+  .badge, .btn, .card { border: 1px solid CanvasText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after {
+    animation-duration:.01ms !important; animation-iteration-count:1 !important;
+    transition-duration:.01ms !important; scroll-behavior:auto !important;
+  }
+}
+
+/* ---------- BASE ---------- */
+html { font-family:var(--font-sans); font-size:16px; -webkit-text-size-adjust:100%; }
+body {
+  background:var(--bg-canvas); color:var(--text-primary);
+  font-size:var(--text-base); line-height:var(--lh-base);
+  font-feature-settings:"cv11","ss01"; -webkit-font-smoothing:antialiased;
+}
+:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; border-radius:var(--radius-sm); }
+.tabular { font-variant-numeric:tabular-nums; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; border:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
+/* iOS Safari zooms any input under 16px */
+@media (max-width:639px) { input,select,textarea { font-size:16px; } }
+/* Touch targets */
+@media (pointer:coarse) { .btn, .icon-btn, .input, .select { min-height:var(--touch-min); } .icon-btn { min-width:var(--touch-min); } }
+
+/* ---------- LEGACY CSS VARIABLE ALIASES (During Migration) ---------- */
+:root {
+  --color-panel: var(--bg-surface-1);
+  --color-brand: var(--action-bg);
+  --color-brand-subtle: var(--bg-selected);
+  --color-semantic-success: var(--success-fg);
+  --color-semantic-warning: var(--warning-fg);
+  --color-semantic-danger: var(--danger-fg);
+  --color-semantic-info: var(--info-fg);
+}

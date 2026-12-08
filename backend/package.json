@@ -1,0 +1,31 @@
+{
+  "name": "housr-backend",
+  "version": "2.0.0",
+  "private": true,
+  "description": "API for the Housr pricing dashboard (proxy to Google Apps Script)",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/*.test.mjs",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude=test/** test/*.test.mjs",
+    "test:load": "node test/load/run-load.mjs",
+    "auth:setup": "node scripts/auth-setup.mjs",
+    "scrape": "node scraper.js",
+    "scrape:install": "npm install --no-save puppeteer axios"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.6",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "express-rate-limit": "^8.7.5"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "autocannon": "^8.0.0"
+  }
+}
