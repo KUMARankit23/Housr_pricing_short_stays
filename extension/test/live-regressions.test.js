@@ -71,3 +71,66 @@ test('MakeMyTrip month-only stay dates are kept as month precision', () => {
   assert.deepEqual(Parse.stayDateOf('Dec 2026'), { date: '2026-12-01', precision: 'month' });
   assert.deepEqual(Parse.stayDateOf('garbage'), { date: '', precision: '' });
 });
+
+// Live Goibibo layout, Housr Q City, 9 Dec 2026: the cheapest room option on the hotel page,
+// taxes included, never the coupon price from the booking page.
+test('Goibibo Q City: cheapest room option wins (₹700 + ₹70 = ₹770), struck ₹1,500', () => {
+  const text = `Housr Q City Near US Consulate
+Daily Steal Deal
+
+Deluxe Room City View
+
+2 Guests
+
+|
+
+1 Room
+
+Free Cancellation Till 09-Dec-2026 13:59
+
+817
+
++
+
+80 taxes & fees
+
+Per Night
+
+VIEW 3 ROOM OPTIONS
+
+Use GOCBISEL Code
+` +
+    `1. Room Only | Free Cancellation
+44 % off
+₹ 1,600
+817
++ ₹ 80 taxes & fees
+
+Per Night
+
+SELECT ROOM
+` +
+    `2. Non-refundable
+₹ 1,500
+700
++ ₹ 70 taxes & fees
+
+Per Night
+
+SELECT ROOM
+` +
+    `3. 2 meals - Breakfast and Dinner | Free Cancellation
+44 % off
+₹ 1,872
+955
++ ₹ 94 taxes & fees
+
+Per Night
+
+SELECT ROOM
+`;
+  const o = Parse.extractOffer(text, 'goibibo');
+  // live page today has only 817/955/1,062: the first option is the cheapest -> ₹897
+  assert.equal(Parse.extractOffer(text.replace(/2\. Non-refundable[\s\S]*?SELECT ROOM\n/, ''), 'goibibo').final, 897);
+  assert.deepEqual([o.listed, o.property_discount, o.after_discount, o.taxes, o.final], [1500, 800, 700, 70, 770]);
+});

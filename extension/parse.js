@@ -94,7 +94,9 @@
     if (site === "makemytrip" || site === "goibibo") {
       const offers = roomOffers(t, site === "makemytrip" ? MMT_ROOM_OFFER : GI_ROOM_OFFER);
       if (!offers.length) return null;
-      // cheapest bookable room; borrow the struck price from a matching room option if the headline lacks it
+      // The least a guest pays on this page: the cheapest room option, taxes included,
+      // as listed on the hotel page (no checkout coupon). Usually the first option.
+      // Borrow the struck price from a matching room option if the headline lacks it.
       const best = offers.reduce((a, b) => (b.price + b.taxes < a.price + a.taxes ? b : a));
       const strike = best.strike || (offers.find((o) => o.strike && o.price === best.price && o.taxes === best.taxes) || {}).strike || null;
       const listed = strike || best.price;

@@ -30,7 +30,7 @@ test('happy path: nothing before 1 PM, then every link saved once for tonight, n
     assert.ok(p.at >= DAY(13, 0));
   }
   const bySite = Object.fromEntries(sim.posts.filter((p) => p.property === 'Prop A').map((p) => [p.site, p.final]));
-  assert.deepEqual(bySite, { housr: 1155, makemytrip: 1780, goibibo: 1319 });
+  assert.deepEqual(bySite, { housr: 1155, makemytrip: 1780, goibibo: 1994 });
   assert.equal(items(sim)['Prop C|housr'].reason, 'needs_booking_link');
   assert.equal(items(sim)['Prop C|housr'].status, 'failed');
   assert.ok(!Object.keys(items(sim)).some((k) => k.startsWith('Prop Off')), 'inactive property skipped');
@@ -190,30 +190,16 @@ test('settings missing: clear message, no crash, works once settings are added',
   assert.equal(sim.posts.length, SAVABLE);
 });
 
-test('Goibibo: price comes from the review page (coupon applied), never from the room list', async () => {
+test('Goibibo: price is the cheapest room option on the hotel page; no room is clicked, no coupon', async () => {
   const sim = createSim({ start: DAY(12, 59), properties: PROPS });
   await sim.runUntil(DAY(13, 45));
   const g = sim.posts.filter((p) => p.site === 'goibibo');
   assert.equal(g.length, 2);
   for (const p of g) {
-    assert.deepEqual([p.listed, p.property_discount, p.after_discount, p.taxes, p.final, p.coupon_name], [1725, 530, 1195, 124, 1319, 'STEALDEAL']);
+    assert.deepEqual([p.listed, p.property_discount, p.after_discount, p.taxes, p.final, p.coupon_name || ''], [4762, 3000, 1762, 232, 1994, '']);
     assert.equal(p.mismatch, 'NO');
   }
-  assert.ok(sim.events.filter((e) => e.type === 'review').length >= 2);
-});
-
-test('Goibibo review page for OTHER dates is rejected (date_mismatch), never saved', async () => {
-  const sim = createSim({ start: DAY(12, 59), properties: PROPS, siteBehaviour: (site) => (site === 'goibibo-review' ? 'review-wrong-dates' : 'ok') });
-  await sim.runUntil(DAY(16, 30));
-  assert.equal(sim.posts.filter((p) => p.site === 'goibibo').length, 0);
-  assert.equal(items(sim)['Prop A|goibibo'].reason, 'date_mismatch');
-});
-
-test('Goibibo review page never appears: review_not_reached, retried, nothing saved', async () => {
-  const sim = createSim({ start: DAY(12, 59), properties: PROPS, siteBehaviour: (site) => (site === 'goibibo-review' ? 'no-review' : 'ok') });
-  await sim.runUntil(DAY(16, 30));
-  assert.equal(sim.posts.filter((p) => p.site === 'goibibo').length, 0);
-  assert.equal(items(sim)['Prop A|goibibo'].reason, 'review_not_reached');
+  assert.equal(sim.events.filter((e) => e.type === 'review').length, 0, 'the booking review page is never opened');
   assert.equal(sim.tabs.size, 0);
 });
 

@@ -346,8 +346,10 @@
   //         fetch, Parse, token, postUrl, dates }
   // Returns { ok, reason, action }.
   // ---------------------------------------------------------------------------
-  /** Sites whose price is read from the booking review page (after clicking the cheapest room). */
-  A.REVIEW_SITES = ["goibibo"];
+  /** Sites whose price is read from the booking review page (after clicking the cheapest room).
+   *  Empty since 9 Dec 2026: Goibibo is read from the hotel page like MakeMyTrip:
+   *  the cheapest room option, taxes included, no checkout coupon. */
+  A.REVIEW_SITES = [];
 
   /** Failures that retrying cannot fix. */
   A.NO_RETRY_REASONS = ["needs_booking_link", "bad_url", "settings_missing"];
