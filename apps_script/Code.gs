@@ -398,16 +398,21 @@ function getProperties(ss) {
  * @param {Object} params - Query parameters
  * @returns {Object} - { ok: true, data: [...], total: N }
  */
+const PRICING_COLUMNS = 18;       // Raw sheet columns returned (captured_at … logged_in)
+const PRICING_READ_CHUNK = 2000;  // rows read per sheet call, newest first
+const PRICING_MAX_LIMIT = 10000;  // most rows one request may return
+
 function getPricingRecords(ss, params) {
   const sh = ss.getSheetByName("Raw");
   if (!sh) {
     return { ok: true, data: [], total: 0 };
   }
-  
-  const data = sh.getDataRange().getDisplayValues();
-  if (data.length <= 1) {
+
+  const lastRow = sh.getLastRow();
+  if (lastRow <= 1) {
     return { ok: true, data: [], total: 0 };
   }
+  const width = Math.min(PRICING_COLUMNS, Math.max(1, sh.getLastColumn()));
   
   // Parse filters
   const filters = {
@@ -416,22 +421,29 @@ function getPricingRecords(ss, params) {
     site: params.site || null,
     fromDate: params.from_date || null,
     toDate: params.to_date || null,
-    limit: parseInt(params.limit) || 1000
+    limit: Math.min(Math.max(parseInt(params.limit) || 1000, 1), PRICING_MAX_LIMIT)
   };
-  
+
   const records = [];
-  
-  // Newest rows first so the limit always keeps the most recent records (header is row 0)
-  for (let i = data.length - 1; i >= 1 && records.length < filters.limit; i--) {
-    const row = data[i];
-    
-    // Apply filters
-    if (filters.property && row[3] !== filters.property) continue;
-    if (filters.city && row[4] !== filters.city) continue;
-    if (filters.site && row[5] !== filters.site) continue;
-    if (filters.fromDate && row[1] < filters.fromDate) continue;
-    if (filters.toDate && row[1] > filters.toDate) continue;
-    
+
+  // Newest rows first so the limit always keeps the most recent records. The sheet is read
+  // from the bottom in chunks and reading stops once the limit is reached, so a request never
+  // reads the whole (ever-growing) sheet and its time stays bounded.
+  const rows = [];
+  let matched = 0;
+  for (let end = lastRow; end >= 2 && matched < filters.limit; end -= PRICING_READ_CHUNK) {
+    const start = Math.max(2, end - PRICING_READ_CHUNK + 1);
+    const chunk = sh.getRange(start, 1, end - start + 1, width).getDisplayValues();
+    for (let i = chunk.length - 1; i >= 0; i--) {
+      rows.push(chunk[i]);
+      if (pricingRowMatches(chunk[i], filters)) matched++;
+    }
+  }
+  for (let i = 0; i < rows.length && records.length < filters.limit; i++) {
+    const row = rows[i];
+    while (row.length < PRICING_COLUMNS) row.push("");
+    if (!pricingRowMatches(row, filters)) continue;
+
     // Parse numeric fields (handle empty/blank)
     const parsePrice = (val) => {
       const num = parseFloat(val);
@@ -468,6 +480,16 @@ function getPricingRecords(ss, params) {
     total: records.length,
     filters: filters
   };
+}
+
+/** True when a Raw row (display values) passes the pricing filters. */
+function pricingRowMatches(row, filters) {
+  if (filters.property && row[3] !== filters.property) return false;
+  if (filters.city && row[4] !== filters.city) return false;
+  if (filters.site && row[5] !== filters.site) return false;
+  if (filters.fromDate && row[1] < filters.fromDate) return false;
+  if (filters.toDate && row[1] > filters.toDate) return false;
+  return true;
 }
 
 /**
