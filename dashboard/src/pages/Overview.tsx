@@ -367,7 +367,7 @@ export const Overview: React.FC<OverviewProps> = ({ onViewAll, onOpenProperty, o
       <section className="rounded-lg border border-line bg-surface-panel p-4 sm:p-5" aria-labelledby="overview-summary-heading">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 id="overview-summary-heading" className="text-sm font-semibold text-ink-primary">Executive overview</h2>
+            <h2 id="overview-summary-heading" className="text-sm font-semibold text-ink-primary panel-title">Executive overview</h2>
             {gapSummary.comparedProperties > 0 && (
               <p className="mt-2 text-lg font-medium leading-7 text-ink-primary">
                 Housr is priced above the lowest OTA on {gapSummary.aboveCount} of {gapSummary.comparedProperties} comparable properties.
@@ -602,7 +602,7 @@ export const Overview: React.FC<OverviewProps> = ({ onViewAll, onOpenProperty, o
         <section className="rounded-lg border border-line bg-surface-panel p-5" aria-labelledby="price-gap-heading">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 id="price-gap-heading" className="text-lg font-semibold text-ink-primary">Price-gap leaderboard</h2>
+              <h2 id="price-gap-heading" className="text-lg font-semibold text-ink-primary panel-title">Price-gap leaderboard</h2>
               <p className="mt-1 text-xs text-ink-secondary" title="For each property, use its latest captured comparison with available Housr and competitor final prices for the same check-in. Price gap = max(0, Housr final − lowest competitor final).">
                 Formula: max(0, Housr final − lowest competitor final), same property and check-in.
               </p>
@@ -663,7 +663,7 @@ export const Overview: React.FC<OverviewProps> = ({ onViewAll, onOpenProperty, o
       <section className="rounded-lg border border-line bg-surface-panel" aria-labelledby="activity-heading">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
           <div>
-            <h2 id="activity-heading" className="text-sm font-semibold text-ink-primary">Recent collection activity</h2>
+            <h2 id="activity-heading" className="text-sm font-semibold text-ink-primary panel-title">Recent collection activity</h2>
             <DataStateBadge state={pricing.dataState} updatedAt={pricing.updatedAt} compact />
           </div>
           <div className="flex items-center gap-2">

@@ -32,7 +32,7 @@ export const PriceComparisonChart: React.FC<PriceComparisonChartProps> = ({
       aria-labelledby="ota-comparison-heading"
     >
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <h2 id="ota-comparison-heading" className="text-lg font-semibold text-ink-primary">{title}</h2>
+        <h2 id="ota-comparison-heading" className="text-lg font-semibold text-ink-primary panel-title">{title}</h2>
         <div className="flex items-center gap-3">
           <DataStateBadge state={dataState} updatedAt={updatedAt} compact />
           {onOpenDetails && (

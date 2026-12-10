@@ -190,16 +190,13 @@ test("dueRetries only returns retry items whose time has come, oldest first; ok 
   assert.deepEqual(A.summarize(items), { saved: 1, failed: 1, retry: 3 });
 });
 
-test("full run due after 3 h; stale lock after 3 min; gap is 20-40 s", () => {
+test("full run due after 3 h; stale lock after 3 min", () => {
   assert.equal(A.fullRunDue(null, 5), true);
   assert.equal(A.fullRunDue(0 + 1, 3 * 3600000 - 1), false);
   assert.equal(A.fullRunDue(1, 3 * 3600000 + 1), true);
   assert.equal(A.lockIsStale({ heartbeat: 1000 }, 1000 + 60000), false);
   assert.equal(A.lockIsStale({ heartbeat: 1000 }, 1000 + 4 * 60000), true);
   assert.equal(A.lockIsStale(null, 0), true);
-  assert.equal(A.randomGapMs(0), 20000);
-  assert.equal(A.randomGapMs(0.999999), 40000);
-  for (let i = 0; i < 100; i++) { const g = A.randomGapMs(); assert.ok(g >= 20000 && g <= 40000); }
 });
 
 // ---------------- end-to-end item processing with mocked fetch ----------------
@@ -329,8 +326,10 @@ test("fetchProperties calls ?action=properties&token=... and returns data", asyn
   });
 
   test('1 PM pace is faster than 10 AM pace', () => {
-    assert.ok(A.randomGapMs(0.999, A.policyAt(ist(13, 1))) <= 25000);
-    assert.ok(A.randomGapMs(0, A.policyAt(ist(10, 1))) >= 20000);
+    const am = A.policyAt(ist(10, 1)), pm = A.policyAt(ist(13, 1));
+    assert.deepEqual([am.gapMinMs, am.gapMaxMs], [20000, 40000]);
+    assert.deepEqual([pm.gapMinMs, pm.gapMaxMs], [12000, 25000]);
+    assert.deepEqual([A.policyAt(ist(17, 0)).gapMinMs, A.policyAt(ist(17, 0)).gapMaxMs], [A.GAP_MIN_MS, A.GAP_MAX_MS], 'outside a window');
   });
 }
 

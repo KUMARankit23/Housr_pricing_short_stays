@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Building2, Check, ExternalLink, Link2, Pencil, Plus, Power, Search, X } from 'lucide-react';
 import { DataStateBadge } from '../components/ui/DataStateBadge';
+import { PropertyPhoto } from '../components/brand/PropertyPhoto';
 import { useProperties, type PropertyView } from '../hooks/usePricingRecords';
 import { propertyService } from '../services/propertyService';
 import { useReviews } from '../hooks/useReviews';
@@ -335,11 +336,10 @@ export const PropertyManagement: React.FC = () => {
                 key={property.id || property.name}
                 className={`lift rise relative flex flex-col overflow-hidden rounded-lg border bg-surface-1 p-5 shadow-sm ${isEditing ? 'border-[var(--action-bg)] md:col-span-2 2xl:col-span-3' : 'border-line'} ${inactive ? 'opacity-70' : ''}`}
               >
+                {!isEditing && <PropertyPhoto name={property.name || 'Housr'} className="card-cover" />}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-white shadow-sm" style={{ background: 'var(--brand-gradient)' }}>
-                      <Building2 aria-hidden="true" size={20} />
-                    </span>
+                    {isEditing && <PropertyPhoto name={property.name || 'Housr'} variant="avatar" className="h-11 w-11 rounded-2xl" />}
                     <div className="min-w-0">
                       <h3 className="truncate text-md font-bold text-ink-primary">{property.name || 'Unnamed property'}</h3>
                       <p className="text-xs text-ink-muted">{property.city || 'No city'}</p>

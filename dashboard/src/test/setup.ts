@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import { resetApi, apiFetchDelegate } from './api';
+import { clearPricingCache } from '../services/sheetsApi';
 
 // One stable fetch for the whole run. useAuth wraps window.fetch when it is first
 // imported, so tests swap the handler (see ./api.ts) instead of replacing fetch.
@@ -54,6 +55,7 @@ console.warn = (...args: unknown[]) => {
 afterEach(() => {
   cleanup();
   resetApi();
+  clearPricingCache();
   vi.useRealTimers();
   try {
     window.sessionStorage.clear();

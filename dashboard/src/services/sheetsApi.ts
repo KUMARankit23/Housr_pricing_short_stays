@@ -61,6 +61,8 @@ async function handleResponse(response: Response) {
 // Several components ask for the full pricing list at once; share one request for a few seconds.
 let pricingCache: { at: number; promise: Promise<PricingRecord[]> } | null = null;
 const PRICING_CACHE_MS = 5_000;
+/** Forget the shared pricing request (tests; anything that must not see another session's rows). */
+export function clearPricingCache(): void { pricingCache = null; }
 // The Apps Script returns 1000 rows unless told otherwise; the backend accepts 1–10000.
 const PRICING_ROW_LIMIT = 10_000;
 

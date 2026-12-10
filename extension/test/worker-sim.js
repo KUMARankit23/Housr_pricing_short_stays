@@ -53,13 +53,37 @@ function createSim({ start, properties, siteBehaviour = () => 'ok', sheet = {}, 
     const site = /makemytrip/.test(u.hostname) ? 'makemytrip' : /goibibo/.test(u.hostname) ? 'goibibo' : 'housr';
     const behaviour = siteBehaviour(site, u, now);
     events.push({ at: now, type: 'open', site, url, behaviour });
+    // OTA pages draw the hotel name in an h1 together with the prices.
+    const h1 = site === 'housr' ? '' : 'Housr Wakad';
     if (behaviour === 'hang') return { hang: true };
-    if (behaviour === 'captcha') return { text: PAGES.captcha };
-    if (behaviour === 'blank') return { text: PAGES.blank };
-    if (behaviour === 'soldout') return { text: PAGES.soldout };
-    if (behaviour === 'reviews') return { text: PAGES[site] + (REVIEW_TEXT[site] || '') };
-    if (behaviour === 'redirect-dates') { u.searchParams.set('checkin', '2027-01-01'); return { text: PAGES[site], url: u.toString() }; }
-    return { text: PAGES[site] };
+    if (behaviour === 'captcha') return { text: PAGES.captcha, h1: '' };
+    if (behaviour === 'blank') return { text: PAGES.blank, h1: '' };
+    if (behaviour === 'soldout') return { text: PAGES.soldout, h1 };
+    if (behaviour === 'reviews') return { text: PAGES[site] + (REVIEW_TEXT[site] || ''), h1 };
+    if (behaviour === 'redirect-dates') { u.searchParams.set('checkin', '2027-01-01'); return { text: PAGES[site], h1, url: u.toString() }; }
+    // Goibibo's "removed listing" page: generic title, no hotel name (also what its soft block looks like).
+    if (behaviour === 'dead') return { title: 'Book Cheap Flights, Air Tickets, Hotels, Bus & Holiday Package at Goibibo', h1: '', text: 'HOTEL\nThis Property is Sold Out on Goibibo\nView Similar Properties\nLocation\nundefined\n' + 'x'.repeat(300) };
+    if (behaviour === 'navigates') return { text: PAGES[site], h1, navigatesOnce: true };
+    if (behaviour === 'error-page') return { text: '', errorPage: true };
+    if (behaviour === 'late-price') { const shownAt = now + 9000; return { text: () => (now >= shownAt ? PAGES[site] : PAGES.blank), h1, shownAt }; }
+    return { text: PAGES[site], h1 };
+  };
+
+  /** Run an injected function inside a fake page: real code, fake DOM, fake clock. */
+  const runInPage = (func, args, page) => {
+    const text = () => (typeof page.text === 'function' ? page.text() : page.text || '');
+    const document = {
+      get title() { return page.title || 'Page'; },
+      querySelector: (sel) => (sel === 'h1' ? { innerText: page.h1 || '' } : null),
+      get body() { return { innerText: text() }; },
+      documentElement: {}
+    };
+    class MutationObserver { observe() {} disconnect() {} }
+    const pageCtx = vm.createContext({ document, MutationObserver, Date: FakeDate, Promise, RegExp,
+      setInterval: (fn, ms) => addTimer(fn, ms, true), clearInterval: clearTimer });
+    const fn = vm.runInContext('(' + func.toString() + ')', pageCtx);
+    events.push({ at: now, type: 'read' });
+    return Promise.resolve(fn(...(args || []))).then((result) => { events.push({ at: now, type: 'read-done', state: result && result.state }); return result; });
   };
 
   const chrome = {
@@ -90,7 +114,7 @@ function createSim({ start, properties, siteBehaviour = () => 'ok', sheet = {}, 
       create: async ({ url }) => { windowsOpen = 1; const t = await chrome.tabs.create({ url }); events.push({ at: now, type: 'window-created' }); return { id: 1, tabs: [t] }; }
     },
     scripting: {
-      executeScript: async ({ target, func }) => {
+      executeScript: async ({ target, func, args }) => {
         const t = tabs.get(target.tabId); if (!t) throw new Error('No tab');
         if (func && func.name === 'clickCheapestRoom') {
           // Goibibo: clicking SELECT ROOM opens the booking review page in the same tab.
@@ -108,7 +132,14 @@ function createSim({ start, properties, siteBehaviour = () => 'ok', sheet = {}, 
           events.push({ at: now, type: 'review' });
           return [{ result: { clicked: true, total: 1994 } }];
         }
-        return [{ result: { title: 'Page', h1: '', text: t.page.text || '' } }];
+        if (func && func.name === 'readWhenReady') {
+          // 'navigates': the page redirects while the first read waits (Chrome drops that script).
+          if (t.page.navigatesOnce) { t.page.navigatesOnce = false; events.push({ at: now, type: 'navigated' }); throw new Error('Frame with ID 0 was removed.'); }
+          if (t.page.errorPage) throw new Error('Cannot access contents of the page.');
+          return [{ result: await runInPage(func, args, t.page) }];
+        }
+        const text = typeof t.page.text === 'function' ? t.page.text() : t.page.text || '';
+        return [{ result: { title: t.page.title || 'Page', h1: t.page.h1 || '', text } }];
       }
     }
   };
@@ -120,6 +151,7 @@ function createSim({ start, properties, siteBehaviour = () => 'ok', sheet = {}, 
       return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, data: properties }) };
     }
     if (sheetState.failPostTimes > 0) { sheetState.failPostTimes--; throw new Error('ECONNRESET'); }
+    if (sheetState.postDownUntil && now < sheetState.postDownUntil) throw new Error('ECONNRESET');
     if (sheetState.rejectPost) return { ok: true, status: 200, text: async () => JSON.stringify({ ok: false, error: 'missing fields' }) };
     posts.push({ at: now, ...JSON.parse(init.body) });
     return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, action: 'appended' }) };

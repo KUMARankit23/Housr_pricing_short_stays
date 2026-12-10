@@ -233,6 +233,12 @@ function doGet(e) {
       
       case "ratingHistory":
         return sendJson({ ok: true, data: readSheetObjects(ss, "Rating_History", RATING_HISTORY_HEAD) });
+
+      case "compSets":
+        return sendJson(getCompSets(ss));
+
+      case "compPricing":
+        return sendJson(getCompPricing(ss, e.parameter));
       
       default:
         return sendError("Unknown action: " + action, 400);
@@ -315,6 +321,23 @@ function doPost(e) {
       return sendJson(saveReviews(SpreadsheetApp.getActive(), d));
     }
     
+    // Competitive sets (never written to Raw / Summary / Property_Master)
+    if (action === "saveCompPrice") return sendJson(saveCompPrice(SpreadsheetApp.getActive(), d));
+    if (action === "addCompetitor") return sendJson(addCompetitor(SpreadsheetApp.getActive(), d));
+    if (action === "updateCompetitor") {
+      if (!d.comp_id) return sendJson({ ok: false, error: "comp_id required for updateCompetitor" });
+      return sendJson(updateCompetitor(SpreadsheetApp.getActive(), d.comp_id, d.updates || {}));
+    }
+    if (action === "removeCompetitor") {
+      if (!d.comp_id || !d.competitor) return sendJson({ ok: false, error: "comp_id and competitor required for removeCompetitor" });
+      return sendJson(removeCompetitor(SpreadsheetApp.getActive(), d.comp_id, d.competitor));
+    }
+    if (action === "updateRateRule") {
+      if (!d.housr_property) return sendJson({ ok: false, error: "housr_property required for updateRateRule" });
+      return sendJson(updateRateRule(SpreadsheetApp.getActive(), d.housr_property, d.updates || {}));
+    }
+    if (action === "importCompSets") return sendJson(importCompSets(SpreadsheetApp.getActive(), d));
+
     if (action === "removeProperty") {
       // Permanent delete: removes the Property_Master row. Requires id AND exact name as a safety check.
       if (!d.property_id || !d.property_name) {
@@ -327,14 +350,18 @@ function doPost(e) {
     if (!d.property || !d.checkin || !d.site) return sendJson({ ok: false, error: "missing fields" });
     
     const ss = SpreadsheetApp.getActive();
-    
+
+    // Same capture sent again because the reply to the first save was lost: keep one row.
+    if (captureSeen_(d.capture_id)) return sendJson({ ok: true, action: "duplicate" });
+
     // PRESERVE: Existing Raw + Summary logic
     appendRaw(ss, d);
     const captureAction = upsertSummary(ss, d);
-    
+    markCaptureSeen_(d.capture_id);
+
     // NEW: Ensure property exists in Property_Master
     ensurePropertyInMaster(ss, d.property, d.city);
-    
+
     return sendJson({ ok: true, action: captureAction });
   } catch (err) { 
     return sendJson({ ok: false, error: err.toString() });
@@ -1005,6 +1032,337 @@ function getReviews(ss) {
     });
   }
   return out;
+}
+
+// ============================================================================
+// COMPETITIVE SETS (comp sets)
+//   Comp_Set   : one row per competitor (which comp set it belongs to, OTA links, role)
+//   Rate_Rules : one row per Housr property (its comp set, floor, ceiling, target index)
+//   Comp_Raw   : one row per competitor price capture (append-only), written by the extension
+// Competitor captures never touch Raw / Summary / Property_Master.
+// ============================================================================
+
+const COMP_SET_HEAD = ["comp_id", "comp_set_id", "competitor", "city", "locality", "product", "role",
+  "baseline_rating", "baseline_reviews", "price_vs_housr", "why", "makemytrip_url", "goibibo_url",
+  "reference_url", "is_active", "notes", "created_at", "updated_at"];
+const RATE_RULES_HEAD = ["comp_set_id", "housr_property", "room_type", "ytd_arr", "current_bar", "floor",
+  "ceiling", "target_index", "max_change_slot", "max_change_day", "notes", "updated_at"];
+const COMP_RAW_HEAD = ["captured_at", "run_id", "checkin", "checkout", "comp_id", "comp_set_id", "competitor",
+  "city", "site", "listed", "property_discount", "after_discount", "coupon_name", "coupon_amount", "taxes",
+  "final", "sold_out", "rating", "scale", "ratings_count", "reviews_count", "logged_in"];
+const COMP_ROLES = ["Core", "Direct product", "Demand leader", "Watch", "Ceiling marker"];
+const COMP_EDITABLE = ["competitor", "city", "locality", "product", "role", "makemytrip_url", "goibibo_url",
+  "reference_url", "is_active", "notes"];
+const RULE_EDITABLE = ["room_type", "current_bar", "floor", "ceiling", "target_index", "max_change_slot", "max_change_day", "notes"];
+const COMP_ID_RX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const COMP_SET_ID_RX = /^[A-Za-z0-9][A-Za-z0-9-]{0,19}$/;
+
+function compBool_(v) {
+  if (v === true || v === false) return v;
+  return /^(true|yes|1)$/i.test(String(v).trim());
+}
+function compNum_(v) {
+  if (v === null || v === undefined || v === "") return "";
+  const n = Number(v);
+  return isFinite(n) ? n : "";
+}
+function compStr_(v, max) { return String(v === null || v === undefined ? "" : v).trim().slice(0, max || 500); }
+
+/** Only real MakeMyTrip / Goibibo hotel pages (https) are accepted as tracking links. */
+function compOtaUrl_(v, site) {
+  const s = compStr_(v, 1000);
+  if (!s) return "";
+  const m = /^https:\/\/([^\/?#]+)/i.exec(s);
+  if (!m) throw new Error(site + " link must start with https://");
+  const host = m[1].toLowerCase();
+  const ok = site === "makemytrip" ? /(^|\.)makemytrip\.com$/.test(host) : /(^|\.)goibibo\.com$/.test(host);
+  if (!ok) throw new Error(site + " link must be a " + (site === "makemytrip" ? "makemytrip.com" : "goibibo.com") + " page");
+  return s;
+}
+function compAnyUrl_(v) {
+  const s = compStr_(v, 1000);
+  if (s && !/^https?:\/\//i.test(s)) throw new Error("reference link must start with http(s)://");
+  return s;
+}
+
+function compRowToObject_(head, row) {
+  const o = {};
+  head.forEach(function (h, j) {
+    const v = row[j];
+    o[h] = v instanceof Date ? v.toISOString() : (v === undefined ? "" : v);
+  });
+  return o;
+}
+
+function getCompSets(ss) {
+  const competitors = readSheetObjects(ss, "Comp_Set", COMP_SET_HEAD).map(function (c) {
+    c.is_active = compBool_(c.is_active);
+    c.baseline_rating = c.baseline_rating === "" ? null : Number(c.baseline_rating);
+    c.baseline_reviews = c.baseline_reviews === "" ? null : Number(c.baseline_reviews);
+    return c;
+  });
+  const rules = readSheetObjects(ss, "Rate_Rules", RATE_RULES_HEAD).map(function (r) {
+    ["ytd_arr", "current_bar", "floor", "ceiling", "target_index", "max_change_slot", "max_change_day"].forEach(function (k) {
+      r[k] = r[k] === "" || r[k] === null ? null : Number(r[k]);
+    });
+    return r;
+  });
+  return { ok: true, data: { competitors: competitors, rules: rules } };
+}
+
+/** Clean one competitor record (from the dashboard or the import). Throws on bad input. */
+function compClean_(d, partial) {
+  const out = {};
+  if (!partial || d.competitor !== undefined) {
+    out.competitor = compStr_(d.competitor, 150);
+    if (!out.competitor) throw new Error("competitor name is required");
+  }
+  if (!partial || d.comp_set_id !== undefined) {
+    out.comp_set_id = compStr_(d.comp_set_id, 20).toUpperCase();
+    if (!COMP_SET_ID_RX.test(out.comp_set_id)) throw new Error("comp_set_id must look like GGN-5");
+  }
+  ["city", "locality", "product"].forEach(function (k) { if (!partial || d[k] !== undefined) out[k] = compStr_(d[k], 100); });
+  if (!partial || d.role !== undefined) {
+    out.role = compStr_(d.role, 30) || "Core";
+    if (COMP_ROLES.indexOf(out.role) < 0) throw new Error("role must be one of: " + COMP_ROLES.join(", "));
+  }
+  if (!partial || d.makemytrip_url !== undefined) out.makemytrip_url = compOtaUrl_(d.makemytrip_url, "makemytrip");
+  if (!partial || d.goibibo_url !== undefined) out.goibibo_url = compOtaUrl_(d.goibibo_url, "goibibo");
+  if (!partial || d.reference_url !== undefined) out.reference_url = compAnyUrl_(d.reference_url);
+  if (!partial || d.is_active !== undefined) out.is_active = d.is_active === undefined ? true : compBool_(d.is_active);
+  if (!partial || d.notes !== undefined) out.notes = compStr_(d.notes, 1000);
+  if (!partial) {
+    out.baseline_rating = compNum_(d.baseline_rating);
+    out.baseline_reviews = compNum_(d.baseline_reviews);
+    out.price_vs_housr = compStr_(d.price_vs_housr, 60);
+    out.why = compStr_(d.why, 500);
+  }
+  return sanitizeInput(out);
+}
+
+function compSlug_(s) {
+  return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+}
+
+function addCompetitor(ss, d) {
+  try {
+    const c = compClean_(d, false);
+    const sh = ensureSheet(ss, "Comp_Set", COMP_SET_HEAD);
+    const data = sh.getDataRange().getValues();
+    const id = compStr_(d.comp_id, 100) || (c.comp_set_id + "-" + compSlug_(c.competitor));
+    if (!COMP_ID_RX.test(id)) throw new Error("invalid comp_id");
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === id) throw new Error("this competitor is already in comp set " + c.comp_set_id);
+    }
+    const now = getCurrentTimestamp();
+    c.comp_id = id; c.created_at = now; c.updated_at = now;
+    sh.appendRow(COMP_SET_HEAD.map(function (h) { return c[h] === undefined ? "" : c[h]; }));
+    return { ok: true, data: c };
+  } catch (err) {
+    return { ok: false, error: String(err.message || err) };
+  }
+}
+
+function updateCompetitor(ss, compId, updates) {
+  try {
+    const u = {};
+    Object.keys(updates || {}).forEach(function (k) {
+      if (COMP_EDITABLE.indexOf(k) < 0) throw new Error("field cannot be changed: " + k);
+      u[k] = updates[k];
+    });
+    if (!Object.keys(u).length) throw new Error("nothing to update");
+    const c = compClean_(u, true);
+    const sh = ss.getSheetByName("Comp_Set");
+    if (!sh) throw new Error("competitor not found");
+    const data = sh.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) !== String(compId)) continue;
+      c.updated_at = getCurrentTimestamp();
+      Object.keys(c).forEach(function (k) {
+        const col = COMP_SET_HEAD.indexOf(k);
+        if (col >= 0) sh.getRange(i + 1, col + 1).setValue(c[k]);
+      });
+      return { ok: true, data: compRowToObject_(COMP_SET_HEAD, sh.getRange(i + 1, 1, 1, COMP_SET_HEAD.length).getValues()[0]) };
+    }
+    throw new Error("competitor not found");
+  } catch (err) {
+    return { ok: false, error: String(err.message || err) };
+  }
+}
+
+/** Permanent delete. Needs the id AND the exact name, so a wrong id cannot remove another row. Price history stays. */
+function removeCompetitor(ss, compId, name) {
+  const sh = ss.getSheetByName("Comp_Set");
+  if (!sh) return { ok: false, error: "competitor not found" };
+  const data = sh.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(compId)) {
+      if (String(data[i][2]) !== String(name)) return { ok: false, error: "name does not match" };
+      sh.deleteRow(i + 1);
+      return { ok: true, comp_id: compId };
+    }
+  }
+  return { ok: false, error: "competitor not found" };
+}
+
+function updateRateRule(ss, housrProperty, updates) {
+  try {
+    const sh = ss.getSheetByName("Rate_Rules");
+    if (!sh) throw new Error("rate rule not found");
+    const data = sh.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][1]) !== String(housrProperty)) continue;
+      Object.keys(updates || {}).forEach(function (k) {
+        if (RULE_EDITABLE.indexOf(k) < 0) throw new Error("field cannot be changed: " + k);
+        const v = k === "room_type" || k === "notes" ? safeText(compStr_(updates[k], k === "notes" ? 1000 : 60)) : compNum_(updates[k]);
+        sh.getRange(i + 1, RATE_RULES_HEAD.indexOf(k) + 1).setValue(v);
+      });
+      sh.getRange(i + 1, RATE_RULES_HEAD.indexOf("updated_at") + 1).setValue(getCurrentTimestamp());
+      return { ok: true };
+    }
+    throw new Error("rate rule not found");
+  } catch (err) {
+    return { ok: false, error: String(err.message || err) };
+  }
+}
+
+/**
+ * Bulk import (one-off, from the tracker workbook). Upserts competitors by comp_id and rules by
+ * housr_property. Existing OTA links and on/off switches are kept unless the import supplies them.
+ */
+function importCompSets(ss, d) {
+  const comps = Array.isArray(d.competitors) ? d.competitors : [];
+  const rules = Array.isArray(d.rules) ? d.rules : [];
+  if (comps.length > 500 || rules.length > 200) return { ok: false, error: "too many rows" };
+  const errors = [];
+  let added = 0, updated = 0, rulesSaved = 0;
+  const sh = ensureSheet(ss, "Comp_Set", COMP_SET_HEAD);
+  const now = getCurrentTimestamp();
+  comps.forEach(function (raw, n) {
+    try {
+      const c = compClean_(raw, false);
+      const id = compStr_(raw.comp_id, 100) || (c.comp_set_id + "-" + compSlug_(c.competitor));
+      if (!COMP_ID_RX.test(id)) throw new Error("invalid comp_id");
+      const data = sh.getDataRange().getValues();
+      let row = -1;
+      for (let i = 1; i < data.length; i++) if (String(data[i][0]) === id) { row = i; break; }
+      if (row < 0) {
+        c.comp_id = id; c.created_at = now; c.updated_at = now;
+        sh.appendRow(COMP_SET_HEAD.map(function (h) { return c[h] === undefined ? "" : c[h]; }));
+        added++;
+      } else {
+        const old = compRowToObject_(COMP_SET_HEAD, data[row]);
+        ["makemytrip_url", "goibibo_url", "reference_url", "notes"].forEach(function (k) { if (!c[k]) c[k] = old[k]; });
+        if (raw.is_active === undefined) c.is_active = compBool_(old.is_active);
+        c.comp_id = id; c.created_at = old.created_at || now; c.updated_at = now;
+        sh.getRange(row + 1, 1, 1, COMP_SET_HEAD.length).setValues([COMP_SET_HEAD.map(function (h) { return c[h] === undefined ? "" : c[h]; })]);
+        updated++;
+      }
+    } catch (err) {
+      errors.push("competitor " + (n + 1) + ": " + String(err.message || err));
+    }
+  });
+  const rsh = ensureSheet(ss, "Rate_Rules", RATE_RULES_HEAD);
+  rules.forEach(function (raw, n) {
+    try {
+      const prop = compStr_(raw.housr_property, 150);
+      const set = compStr_(raw.comp_set_id, 20).toUpperCase();
+      if (!prop) throw new Error("housr_property is required");
+      if (!COMP_SET_ID_RX.test(set)) throw new Error("comp_set_id must look like GGN-5");
+      const row = sanitizeInput([set, prop, compStr_(raw.room_type, 60), compNum_(raw.ytd_arr), compNum_(raw.current_bar),
+        compNum_(raw.floor), compNum_(raw.ceiling), compNum_(raw.target_index), compNum_(raw.max_change_slot),
+        compNum_(raw.max_change_day), compStr_(raw.notes, 1000), now]);
+      const data = rsh.getDataRange().getValues();
+      let at = -1;
+      for (let i = 1; i < data.length; i++) if (String(data[i][1]) === prop) { at = i; break; }
+      if (at < 0) rsh.appendRow(row); else rsh.getRange(at + 1, 1, 1, row.length).setValues([row]);
+      rulesSaved++;
+    } catch (err) {
+      errors.push("rule " + (n + 1) + ": " + String(err.message || err));
+    }
+  });
+  return { ok: errors.length === 0, added: added, updated: updated, rules: rulesSaved, errors: errors.slice(0, 20) };
+}
+
+/** One competitor price capture from the extension (append-only). */
+function saveCompPrice(ss, d) {
+  if (!d.comp_id || !d.checkin || !d.site) return { ok: false, error: "comp_id, checkin and site required" };
+  if (d.site !== "makemytrip" && d.site !== "goibibo") return { ok: false, error: "site must be makemytrip or goibibo" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.checkin))) return { ok: false, error: "checkin must be YYYY-MM-DD" };
+  if (captureSeen_(d.capture_id)) return { ok: true, action: "duplicate" };
+  const sh = ensureSheet(ss, "Comp_Raw", COMP_RAW_HEAD);
+  const now = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  const s = function (v, max) { return compStr_(v, max || 150); };
+  sh.appendRow([now, s(d.run_id, 40), s(d.checkin, 10), s(d.checkout, 10), s(d.comp_id, 100), s(d.comp_set_id, 20),
+    s(d.competitor), s(d.city, 100), d.site, compNum_(d.listed), compNum_(d.property_discount), compNum_(d.after_discount),
+    s(d.coupon_name, 60), compNum_(d.coupon_amount), compNum_(d.taxes), compNum_(d.final),
+    d.sold_out === "YES" ? "YES" : "NO", compNum_(d.rating), compNum_(d.scale), compNum_(d.ratings_count),
+    compNum_(d.reviews_count), s(d.logged_in, 20)]);
+  markCaptureSeen_(d.capture_id);
+  return { ok: true, action: d.sold_out === "YES" ? "sold_out" : "saved" };
+}
+
+/**
+ * Duplicate-save guard. The extension tags every save with capture_id = run|item|night.
+ * If a save reached the sheet but the reply was lost, the extension retries it; the retry
+ * is answered "duplicate" instead of writing a second row. Remembered for 6 hours (the
+ * script cache maximum), which covers every retry of a run. No capture_id: always saved.
+ */
+function captureKey_(id) {
+  const s = String(id == null ? "" : id).trim();
+  return s ? "cap:" + s.slice(0, 200) : "";
+}
+function captureSeen_(id) {
+  const key = captureKey_(id);
+  if (!key || typeof CacheService === "undefined") return false;
+  try { return CacheService.getScriptCache().get(key) === "1"; } catch (e) { return false; }
+}
+function markCaptureSeen_(id) {
+  const key = captureKey_(id);
+  if (!key || typeof CacheService === "undefined") return;
+  try { CacheService.getScriptCache().put(key, "1", 21600); } catch (e) { /* a cache failure must never lose a save */ }
+}
+
+/** Competitor captures, newest kept when the limit is hit, returned oldest first (like getPricingRecords). */
+function getCompPricing(ss, params) {
+  const sh = ss.getSheetByName("Comp_Raw");
+  if (!sh || sh.getLastRow() <= 1) return { ok: true, data: [], total: 0 };
+  const lastRow = sh.getLastRow();
+  const width = COMP_RAW_HEAD.length;
+  const f = {
+    set: params.comp_set_id || null,
+    site: params.site || null,
+    from: params.from_date || null,
+    to: params.to_date || null,
+    limit: Math.min(Math.max(parseInt(params.limit) || 2000, 1), PRICING_MAX_LIMIT)
+  };
+  const matches = function (r) {
+    if (f.set && r[5] !== f.set) return false;
+    if (f.site && r[8] !== f.site) return false;
+    if (f.from && r[2] < f.from) return false;
+    if (f.to && r[2] > f.to) return false;
+    return true;
+  };
+  const num = function (v) { const n = parseFloat(v); return isNaN(n) ? null : n; };
+  const out = [];
+  for (let end = lastRow; end >= 2 && out.length < f.limit; end -= PRICING_READ_CHUNK) {
+    const start = Math.max(2, end - PRICING_READ_CHUNK + 1);
+    const chunk = sh.getRange(start, 1, end - start + 1, width).getDisplayValues();
+    for (let i = chunk.length - 1; i >= 0 && out.length < f.limit; i--) {
+      const r = chunk[i];
+      while (r.length < width) r.push("");
+      if (!matches(r)) continue;
+      out.push({
+        captured_at: r[0], run_id: r[1], checkin: r[2], checkout: r[3], comp_id: r[4], comp_set_id: r[5],
+        competitor: r[6], city: r[7], site: r[8], listed: num(r[9]), property_discount: num(r[10]),
+        after_discount: num(r[11]), coupon_name: r[12], coupon_amount: num(r[13]), taxes: num(r[14]),
+        final: num(r[15]), sold_out: r[16], rating: num(r[17]), scale: num(r[18]), ratings_count: num(r[19]),
+        reviews_count: num(r[20]), logged_in: r[21]
+      });
+    }
+  }
+  out.reverse();
+  return { ok: true, data: out, total: out.length };
 }
 
 // ============================================================================

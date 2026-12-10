@@ -63,7 +63,7 @@ export const TrendChart: React.FC<TrendChartProps> = ({
     >
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="trend-chart-heading" className="text-lg font-semibold text-ink-primary">{title}</h2>
+          <h2 id="trend-chart-heading" className="text-lg font-semibold text-ink-primary panel-title">{title}</h2>
           {property && <p className="mt-1 text-sm text-ink-secondary">{property}</p>}
         </div>
         <DataStateBadge state={dataState} updatedAt={updatedAt} compact />

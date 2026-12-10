@@ -117,6 +117,28 @@ describe('App navigation', () => {
     await waitFor(() => expect(window.location.hash).toBe('#overview'));
   });
 
+  it('Back returns to the previous page; a page opened directly goes back to the overview', async () => {
+    const user = setup();
+    await screen.findByRole('heading', { level: 1, name: 'Dashboard Overview' });
+    expect(screen.queryByRole('button', { name: /^Back to/ })).not.toBeInTheDocument();
+    const nav = screen.getByRole('complementary', { name: 'Primary navigation' });
+    await user.click(within(nav).getByRole('button', { name: 'Comp Sets' }));
+    await user.click(within(nav).getByRole('button', { name: 'Ratings & Reviews' }));
+    await user.click(await screen.findByRole('button', { name: 'Back to Comp Sets' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Comp Sets'));
+    await user.click(await screen.findByRole('button', { name: 'Back to Overview' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Dashboard Overview'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Back to/ })).not.toBeInTheDocument());
+  });
+
+  it('a page opened from a link has Back to the overview', async () => {
+    window.location.hash = 'logs';
+    const user = setup();
+    await user.click(await screen.findByRole('button', { name: 'Back to Overview' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Dashboard Overview'));
+    expect(window.location.hash).toBe('#overview');
+  });
+
   it('reloads on refresh', async () => {
     const reload = vi.fn();
     const original = window.location;

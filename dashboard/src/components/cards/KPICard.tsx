@@ -45,7 +45,7 @@ export const KPICard: React.FC<KPICardProps> = ({
     >
       <div className="flex items-start justify-between">
         <div>
-          <p className="text-sm font-medium text-ink-secondary">{title}</p>
+          <p className="kpi-tile-label">{title}</p>
           <p className="mt-2 text-2xl font-semibold tabular-nums text-ink-primary" aria-live="polite">
             {value}
           </p>

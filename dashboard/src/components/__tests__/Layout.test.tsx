@@ -3,6 +3,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Sidebar } from '../layout/Sidebar';
 import { Header } from '../layout/Header';
+import { PageIntro } from '../layout/PageIntro';
+import { PAGES } from '../../lib/pageMeta';
 import { Loader } from '../auth/Loader';
 import { KPICard } from '../cards/KPICard';
 import { DownloadButton, DownloadMenu } from '../ui/DownloadButton';
@@ -61,9 +63,10 @@ describe('Sidebar', () => {
 describe('Header', () => {
   it('shows one h1, the role, and toggles the theme', async () => {
     const user = userEvent.setup();
-    render(<Header title="Ratings & Reviews" userRole="admin" />);
+    render(<Header title="Ratings & Reviews" eyebrow="Portfolio" userRole="admin" />);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Ratings & Reviews');
-    expect(screen.getByText('Guest experience')).toBeInTheDocument();
+    expect(screen.getByText('Portfolio')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Back to/ })).not.toBeInTheDocument();
     expect(screen.getByText('Role: admin')).toBeInTheDocument();
     expect(document.documentElement.dataset.theme).toBe('light');
     await user.click(screen.getByRole('button', { name: 'Switch to dark theme' }));
@@ -79,9 +82,70 @@ describe('Header', () => {
     const user = userEvent.setup();
     const onSignOut = vi.fn();
     render(<Header title="Unknown" onSignOut={onSignOut} />);
-    expect(screen.getByText('Housr pricing intelligence workspace.')).toBeInTheDocument();
+    expect(screen.getByText('Workspace')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(onSignOut).toHaveBeenCalled();
+  });
+});
+
+describe('Header back and page search', () => {
+  it('Back names the previous page and calls it', async () => {
+    const user = userEvent.setup();
+    const go = vi.fn();
+    render(<Header title="Comp Sets" eyebrow="Pricing" back={{ label: 'Overview', go }} />);
+    await user.click(screen.getByRole('button', { name: 'Back to Overview' }));
+    expect(go).toHaveBeenCalledTimes(1);
+  });
+
+  it('jumps to a page by typing, with the keyboard shortcut, and closes on Escape', async () => {
+    const user = userEvent.setup();
+    const onJump = vi.fn();
+    render(<Header title="Dashboard Overview" onJump={onJump} />);
+    const trigger = screen.getByRole('button', { name: 'Search or jump to a page' });
+    await user.click(trigger);
+    expect(screen.getAllByRole('option')).toHaveLength(9);
+    await user.type(screen.getByRole('combobox', { name: 'Jump to page' }), 'review');
+    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Ratings & ReviewsPortfolio']);
+    await user.keyboard('{Enter}');
+    expect(onJump).toHaveBeenCalledWith('ratings');
+    expect(screen.queryByRole('dialog', { name: 'Jump to a page' })).not.toBeInTheDocument();
+
+    await user.keyboard('{Control>}k{/Control}');
+    const box = screen.getByRole('combobox', { name: 'Jump to page' });
+    expect(box).toHaveFocus();
+    expect(box).toHaveValue('');
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    expect(onJump).toHaveBeenLastCalledWith('intelligence');
+
+    await user.click(trigger);
+    await user.type(screen.getByRole('combobox'), 'zzz');
+    expect(screen.getByText('No page matches “zzz”.')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Jump to a page' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+});
+
+describe('PageIntro', () => {
+  it('shows the banner and expands the key takeaways', async () => {
+    const user = userEvent.setup();
+    render(<PageIntro page={PAGES.compsets} />);
+    expect(screen.getByText(/how each Housr property is priced/)).toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: /Key takeaways/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(PAGES.compsets.takeaways.length);
+  });
+
+  it('every page banner shows one of the Housr room photos', () => {
+    const { container, rerender } = render(<PageIntro page={PAGES.overview} />);
+    for (const page of Object.values(PAGES)) {
+      rerender(<PageIntro key={page.id} page={page} />);
+      const banner = container.querySelector<HTMLElement>('.page-banner');
+      expect(banner?.style.backgroundImage).toContain(`/brand/banners/housr-${page.banner}.webp`);
+    }
   });
 });
 
