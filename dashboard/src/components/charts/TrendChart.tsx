@@ -3,6 +3,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsi
 import { formatCheckinDate, formatINRExact } from '../../lib/format';
 import { DataStateBadge } from '../ui/DataStateBadge';
 import type { DataState } from '../../hooks/usePricingRecords';
+import { isPlotPoint } from '../../lib/chartPoint';
 
 interface TrendData {
   checkin: string;
@@ -21,23 +22,26 @@ interface TrendChartProps {
 }
 
 interface MarkerProps {
-  cx?: number;
-  cy?: number;
+  cx?: number | null;
+  cy?: number | null;
   stroke?: string;
 }
 
-function CircleMarker({ cx, cy, stroke }: MarkerProps) {
-  if (cx === undefined || cy === undefined) return null;
+export function CircleMarker(point: MarkerProps) {
+  if (!isPlotPoint(point)) return null;
+  const { cx, cy, stroke } = point;
   return <circle cx={cx} cy={cy} r={3.5} fill="var(--color-housr-series)" stroke={stroke} />;
 }
 
-function SquareMarker({ cx, cy, stroke }: MarkerProps) {
-  if (cx === undefined || cy === undefined) return null;
+export function SquareMarker(point: MarkerProps) {
+  if (!isPlotPoint(point)) return null;
+  const { cx, cy, stroke } = point;
   return <rect x={cx - 3.5} y={cy - 3.5} width={7} height={7} fill="var(--color-mmt-series)" stroke={stroke} />;
 }
 
-function DiamondMarker({ cx, cy, stroke }: MarkerProps) {
-  if (cx === undefined || cy === undefined) return null;
+export function DiamondMarker(point: MarkerProps) {
+  if (!isPlotPoint(point)) return null;
+  const { cx, cy, stroke } = point;
   return <path d={`M ${cx} ${cy - 4.5} L ${cx + 4.5} ${cy} L ${cx} ${cy + 4.5} L ${cx - 4.5} ${cy} Z`} fill="var(--color-goibibo-series)" stroke={stroke} />;
 }
 

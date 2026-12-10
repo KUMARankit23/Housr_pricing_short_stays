@@ -28,12 +28,13 @@
   .sold-out-section label{display:inline;margin:0;font-weight:600;color:#b3261e}
   .auto-fetch-status{margin-top:6px;font-size:11px;color:#666;padding:4px;background:#f0f0f0;border-radius:2px}
   .auto-section{margin-top:12px;padding:10px;background:#f8f9fa;border-radius:4px;border-left:3px solid #1a73e8}
-  .auto-section h4{margin:0 0 6px;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between}
-  .auto-section .toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:#1a1a1a;margin:0;cursor:pointer}
-  .auto-section .toggle input{width:auto;margin:0}
+  .auto-section h4{margin:0 0 6px;font-size:13px;font-weight:600}
   .auto-line{font-size:12px;color:#333;margin-top:4px}
   .auto-line .muted{color:#666}
-  #auto-run{margin-top:8px;padding:7px;font-size:13px}
+  #auto-run,#auto-stop{margin-top:8px;padding:7px;font-size:13px}
+  #auto-stop{background:#b3261e}
+  #auto-stop:hover{background:#8c1d18}
+  #auto-stop:disabled{background:#ccc}
   #auto-failures{margin:6px 0 0;padding-left:18px;font-size:11px;color:#b3261e}
   #auto-failures li{margin-top:2px}
   #auto-msg{font-size:11px;margin-top:4px}
@@ -75,16 +76,14 @@
 <div id="status"></div>
 
 <div class="auto-section" id="auto-section">
-  <h4>🤖 Automatic collection
-    <label class="toggle"><input type="checkbox" id="auto-enabled"> <span id="auto-enabled-label">On</span></label>
-  </h4>
+  <h4>🤖 Price collection</h4>
   <div class="auto-line">Last run: <span id="auto-last">never</span></div>
-  <div class="auto-line">Schedule: daily 10 AM and <b>1 PM (priority)</b> IST · retries until 1 PM / 4 PM</div>
-  <div class="auto-line">Next run: <span id="auto-next">-</span></div>
+  <div class="auto-line">Runs only when you press <b>Run now</b> · retries for up to 3 hours after you start</div>
   <div class="auto-line muted" id="auto-error" style="font-size:11px;color:#b4232f"></div>
-  <div class="auto-line muted" style="font-size:11px">Tonight → tomorrow (IST). 10 AM: retry every 20 min (max 2). 1 PM: retry every 10 min (max 6), until 4 PM.</div>
+  <div class="auto-line muted" style="font-size:11px">Tonight → tomorrow (IST). Failed pages are retried every 10 min (max 6). Keep Chrome open and the computer awake until the run finishes.</div>
   <ul id="auto-failures"></ul>
-  <button id="auto-run">▶ Run now</button>
+  <div class="row"><div><button id="auto-run">▶ Run now</button></div>
+  <div><button id="auto-stop" disabled>■ Stop run</button></div></div>
   <div id="auto-msg"></div>
 </div>
 

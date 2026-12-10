@@ -1,22 +1,27 @@
-// Background service worker: scheduled, hands-free price collection.
+// Background service worker: price collection runs, started ONLY by "Run now" in the popup.
+// There is no schedule: nothing starts a run by itself (no alarm, no catch-up on Chrome startup).
+// A run's retries may continue up to AutoCore.RUN_WINDOW_MINUTES (3 h) after Run now was pressed.
+// The 1-minute "auto-tick" alarm exists only while a run has work left (queue, retries, unsaved
+// rows): it resumes the run after the worker restarts, runs due retries and saves rows.
 // Pure logic lives in auto_core.js and scheduler.js (tested with `node --test extension/test/`).
 importScripts("parse.js", "auto_core.js", "scheduler.js");
 
 const A = self.AutoCore;
 const Sched = self.Scheduler;
-const ALARM_FULL = "auto-full";
-const ALARM_TICK = "auto-tick";      // every minute: resume an interrupted queue / run due retries
+const ALARM_TICK = "auto-tick";      // every minute while a run has work: resume the queue / run due retries / save rows
+const OLD_ALARMS = ["auto-full"];     // scheduled-run alarm of older versions: cleared on upgrade
+const OLD_KEYS = ["enabled", "nextRunAt", "lastRunSlot", "runStartRetryAt", "lastRunKind"];   // state of older versions
 const STATE_KEY = "auto";             // chrome.storage.local key holding all automation state
 
 // State shape (kept small):
-// { enabled, lastRunStart, lastRunEnd, nextRunAt, runError, running: {heartbeat, kind} | null,
+// { lastRunStart, lastRunEnd, runError, running: {heartbeat, kind} | null,
+//   runWindow: { startMs, endMs, slot, label } (set by Run now; retries only inside it),
 //   queue: [item...], items: { "<property>|<site>": {property, city, site, url, status, reason, at, attempts, retryAt} },
 //   sitePace: { [site]: {readyAt, slowdown} }, siteCooldown: { [site]: untilMs },
 //   outbox: [row waiting to be saved...] (see AutoCore outbox) }
 
 async function getState() {
   const s = (await chrome.storage.local.get(STATE_KEY))[STATE_KEY] || {};
-  if (s.enabled === undefined) s.enabled = true;   // default ON
   s.items = s.items || {};
   s.queue = s.queue || [];
   s.outbox = s.outbox || [];
@@ -43,36 +48,27 @@ const safe = (where, fn) => async (...args) => {
 };
 self.addEventListener("unhandledrejection", (e) => { logError("unhandled", e && e.reason); });
 
-async function ensureAlarms() {
+/**
+ * Upgrade from the scheduled versions: remove their alarm and state keys (an old `enabled: false`
+ * must never block Run now). Their leftover retries have no run window: the tick closes them off.
+ */
+async function migrate() {
+  for (const name of OLD_ALARMS) await chrome.alarms.clear(name);
   const s = await getState();
-  if (!s.enabled) {
-    await chrome.alarms.clear(ALARM_FULL);
-    await chrome.alarms.clear(ALARM_TICK);
-    await setState({ nextRunAt: null });
-    return;
-  }
-  // One-shot alarm at the next window start (10:00 or 13:00 IST); re-armed after it fires.
-  const next = A.nextWindowStart(Date.now());
-  const full = await chrome.alarms.get(ALARM_FULL);
-  if (!full || Math.abs(full.scheduledTime - next) > 60000) {
-    await chrome.alarms.clear(ALARM_FULL);
-    chrome.alarms.create(ALARM_FULL, { when: next });
-  }
-  if (!(await chrome.alarms.get(ALARM_TICK))) chrome.alarms.create(ALARM_TICK, { periodInMinutes: 1 });
-  const running = A.windowAt(Date.now());
-  await setState({ nextRunAt: running && running.slot !== s.lastRunSlot ? Date.now() : next });
+  if (!OLD_KEYS.some((k) => k in s)) return;
+  const next = { ...s };
+  for (const k of OLD_KEYS) delete next[k];
+  await chrome.storage.local.set({ [STATE_KEY]: next });
 }
 
-/** Start the scheduled run for the current window if it hasn't run yet (handles Chrome opened late). */
-async function maybeStartScheduledRun() {
+/** The 1-minute tick exists only while a run has work left; re-created if Chrome dropped it. */
+async function ensureTick() {
   const s = await getState();
-  if (!s.enabled) return;
-  if (inMemoryRunning || (s.running && !A.lockIsStale(s.running, Date.now()))) return;
-  if (s.runStartRetryAt && Date.now() < s.runStartRetryAt) return;   // last start attempt failed; wait a bit
-  const w = A.shouldStartScheduledRun(Date.now(), s.lastRunSlot);
-  if (!w) return;
-  await startFullRun(w.index === 1 ? "scheduled-1pm" : "scheduled-10am", w.slot);
-  await ensureAlarms();
+  if (A.runWorkPending(s, Date.now())) {
+    if (!(await chrome.alarms.get(ALARM_TICK))) chrome.alarms.create(ALARM_TICK, { periodInMinutes: 1 });
+  } else {
+    await chrome.alarms.clear(ALARM_TICK);
+  }
 }
 
 // --- keep the service worker alive while waiting (an extension API call resets the idle timer)
@@ -86,6 +82,7 @@ async function sleep(ms) {
 }
 
 let inMemoryRunning = false;
+let starting = false;   // Run now is preparing a run (loading the property list, no lock held yet)
 async function heartbeat() {
   if (!inMemoryRunning) return;
   const s = await getState();
@@ -236,20 +233,26 @@ async function releaseLock() {
   await setState({ running: null });
 }
 
-async function startFullRun(kind, slot) {
+/**
+ * Prepare a new run (Run now): load the property list and comp sets, reset the items, open the
+ * run window. Returns { ok: true } or { ok: false, error }. A start that fails is NOT retried
+ * by itself: the user presses Run now again.
+ */
+async function startFullRun() {
   const { url, token } = await chrome.storage.local.get(["url", "token"]);
   const now = Date.now();
   if (!url || !token) {
-    await setState({ lastRunStart: now, lastRunEnd: now, runError: "settings_missing: add the Apps Script URL and token in Settings", runStartRetryAt: now + A.RUN_START_RETRY_MINUTES * 60000 });
-    return false;
+    const runError = "settings_missing: add the Apps Script URL and token in Settings, then press Run now again";
+    await setState({ lastRunStart: now, lastRunEnd: now, runError });
+    return { ok: false, error: runError };
   }
   let props;
   try { props = await A.fetchProperties(fetch.bind(self), url, token); }
   catch (e) {
-    // Do not mark the window as done: try again in a few minutes while the window is open.
-    await setState({ lastRunStart: now, lastRunEnd: Date.now(), runError: "Could not load the property list: " + String(e.message).slice(0, 120) + " · retrying in " + A.RUN_START_RETRY_MINUTES + " min", runStartRetryAt: Date.now() + A.RUN_START_RETRY_MINUTES * 60000 });
+    const runError = "Could not load the property list: " + String(e.message).slice(0, 120) + " · press Run now to try again";
+    await setState({ lastRunStart: now, lastRunEnd: Date.now(), runError });
     await logError("properties", e);
-    return false;
+    return { ok: false, error: runError };
   }
   // Comp sets are optional: if they cannot be loaded, Housr prices are still collected.
   let comps = null;
@@ -262,12 +265,11 @@ async function startFullRun(kind, slot) {
     items[it.key] = { property: it.property, city: it.city, site: it.site, url: it.url, status: "pending", reason: "", at: null, attempts: 0, retryAt: null };
     for (const k of A.COMP_FIELDS) if (it[k] !== undefined) items[it.key][k] = it[k];
   }
-  // sitePace resets: a slowdown after a block lasts for one run only.
-  const patch = { lastRunStart: now, lastRunEnd: null, runError: work.length ? null : "no_active_items", items, queue: work, lastRunKind: kind, runStartRetryAt: null, sitePace: {} };
-  if (slot) patch.lastRunSlot = slot;
-  await setState(patch);
-  await drain();
-  return true;
+  // sitePace resets: a slowdown after a block lasts for one run only. The run window starts now:
+  // retries of this run may happen until RUN_WINDOW_MINUTES from now.
+  await setState({ lastRunStart: now, lastRunEnd: null, runError: work.length ? null : "no_active_items", items, queue: work, sitePace: {}, runWindow: A.makeRunWindow(now) });
+  await ensureTick();
+  return { ok: true };
 }
 
 // Send captured rows from the outbox to the sheet, oldest first: until `deadlineMs`, at most
@@ -297,10 +299,12 @@ async function drain() {
   if (!(await acquireLock("drain"))) return;
   try {
     {
-      // Close off retries whose window has ended (e.g. held back by a site cooldown).
+      // Once the run window has closed, its retries (e.g. held back by a site cooldown) are closed
+      // off, and so is the queue of an interrupted run (Chrome closed or computer asleep mid-run):
+      // it is never resumed hours or days later. A run still loading pages finishes its first pass.
       const s0 = await getState();
-      const expired = A.expireRetries(s0.items, Date.now());
-      if (expired !== s0.items) await setState({ items: expired });
+      const closed = A.closeExpiredRun(s0, Date.now());
+      if (closed.items !== s0.items || closed.queue !== s0.queue) await setState(closed);
     }
     for (;;) {
       const s = await getState();
@@ -311,8 +315,8 @@ async function drain() {
         pace: s.sitePace || {},
         cooldowns: s.siteCooldown || {},
         nowMs: planAt,
-        // Retries belong to a run window and stop when the automation is switched off.
-        retriesAllowed: !!s.enabled && !!A.windowAt(planAt)
+        // Retries belong to the run window (closed after 3 h or by Stop run).
+        retriesAllowed: !!A.windowAt(planAt, s.runWindow)
       });
       if (!plan.next) {
         // Nothing may load yet. A short rest (site pace) is spent saving rows, then waiting. A long
@@ -340,16 +344,15 @@ async function drain() {
       result = Sched.classifyResult(cur.sitePace, next.site, result);
       const prev = cur.items[next.key] || { ...next, attempts: 0 };
       const nowMs = Date.now();
-      let rec = A.recordResult(prev, { ok: result.ok, reason: result.reason, action: result.action, nowMs, policy: A.policyAt(nowMs) });
-      rec = A.limitRetryToWindow(rec, nowMs);   // retries must finish inside the window (by 1 PM / 4 PM)
-      if (!cur.enabled && rec.status === "retry") rec = { ...rec, status: "failed", retryAt: null }; // no retries while switched off
+      let rec = A.recordResult(prev, { ok: result.ok, reason: result.reason, action: result.action, nowMs, policy: A.policyAt(nowMs, cur.runWindow) });
+      rec = A.limitRetryToWindow(rec, nowMs, cur.runWindow);   // retries must finish inside the run window
       const items = { ...cur.items, [next.key]: { ...rec, checkin: dates.checkin } };
       const queue = fromQueue ? cur.queue.filter((q) => q.key !== next.key) : cur.queue;
       const outbox = result.ok ? A.outboxAdd(cur.outbox, result.saves, { key: next.key, runId: cur.lastRunStart, nowMs }) : (cur.outbox || []);
       const blocked = A.BLOCK_REASONS.includes(result.reason);
       const siteCooldown = A.updateCooldowns(cur.siteCooldown, next.site, result, nowMs);
       // The site rests for its gap from now (longer after a block); the other sites carry on.
-      const sitePace = Sched.afterPage(cur.sitePace, next.site, nowMs, { blocked, reason: result.reason, policy: A.policyAt(nowMs) });
+      const sitePace = Sched.afterPage(cur.sitePace, next.site, nowMs, { blocked, reason: result.reason, policy: A.policyAt(nowMs, cur.runWindow) });
       if (blocked) await logError("site paused " + next.site, new Error(result.reason + " on " + next.key));
       await setState({ items, queue, outbox, siteCooldown, sitePace, running: { kind: "drain", heartbeat: Date.now() } });
     }
@@ -359,61 +362,71 @@ async function drain() {
     if (!s.queue.length && s.lastRunEnd == null && s.lastRunStart) await setState({ lastRunEnd: Date.now() });
   } finally {
     await releaseLock();
+    try { await ensureTick(); } catch (e) { await logError("tick", e); }   // self-heal, or clear when the run is done
   }
+}
+
+/** Stop run: drop the queue and pending retries and close the run window (the page in flight finishes). */
+async function stopRun() {
+  const s = await getState();
+  const now = Date.now();
+  const items = {};
+  for (const [k, v] of Object.entries(s.items)) items[k] = v.status === "retry" || v.status === "pending" ? { ...v, status: v.status === "retry" ? "failed" : "skipped", retryAt: null } : v;
+  const active = s.queue.length || Object.values(s.items).some((v) => v.status === "retry" || v.status === "pending");
+  const runWindow = s.runWindow ? { ...s.runWindow, endMs: Math.min(s.runWindow.endMs, now) } : null;
+  await setState({ queue: [], items, runWindow, ...(active ? { runError: "stopped with Stop run", lastRunEnd: s.lastRunEnd || now } : {}) });
+  await ensureTick();   // keeps ticking only while captured rows still wait to be saved
 }
 
 // --- events
 chrome.runtime.onInstalled.addListener(safe("installed", async () => {
-  // Extension (re)loaded: drop any half-finished queue from the old version so it cannot delay the next scheduled run.
+  // Extension (re)loaded: drop any half-finished queue from the old version (it is not resumed).
   const s = await getState();
   if (s.queue && s.queue.length) await setState({ queue: [], running: null, lastRunEnd: Date.now(), runError: "previous run stopped because the extension was reloaded" });
-  await ensureAlarms();
+  await migrate();
+  await ensureTick();
   await closeOrphanTab();
 }));
-chrome.runtime.onStartup.addListener(safe("startup", async () => { await closeOrphanTab(); await ensureAlarms(); await maybeStartScheduledRun(); }));
+// Chrome started: never starts a run. A run interrupted inside its window resumes on the tick.
+chrome.runtime.onStartup.addListener(safe("startup", async () => { await migrate(); await closeOrphanTab(); await ensureTick(); }));
 
 chrome.alarms.onAlarm.addListener(safe("alarm", async (alarm) => {
+  if (OLD_ALARMS.includes(alarm.name)) { await chrome.alarms.clear(alarm.name); return; }   // left over from a scheduled version: never runs
+  if (alarm.name !== ALARM_TICK) return;
+  await closeOrphanTab();
   const s = await getState();
-  if (alarm.name === ALARM_FULL) {
-    await maybeStartScheduledRun();
-    await ensureAlarms();
-  } else if (alarm.name === ALARM_TICK) {
-    await closeOrphanTab();
-    if (s.queue.length || (s.enabled && A.dueRetries(s.items, Date.now()).length)) await drain();
-    else {
-      if (A.outboxNext(s.outbox, Date.now())) await drain();   // rows still waiting to be saved
-      await maybeStartScheduledRun();   // catch up if Chrome/the computer woke up mid-window, or retry a failed start
-    }
-    await ensureAlarms();                   // self-heal: recreate alarms if Chrome dropped them
-  }
+  const now = Date.now();
+  // Only work belonging to a run the user started: its queue, its due retries, its unsaved rows.
+  // drain() also closes off retries and queue once the run window has ended.
+  const retriesDue = A.windowAt(now, s.runWindow) && A.dueRetries(s.items, now).length;
+  const expired = A.closeExpiredRun(s, now);
+  if (s.queue.length || retriesDue || A.outboxNext(s.outbox, now) || expired.items !== s.items) await drain();
+  await ensureTick();   // clears itself when the run has nothing left
 }));
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== "string" || !msg.type.startsWith("auto:")) return;
+  const reply = (r) => { try { sendResponse(r); } catch (e) { /* popup already closed */ } };
   (async () => { try {
     if (msg.type === "auto:runNow") {
       const s = await getState();
-      if (inMemoryRunning || (s.running && !A.lockIsStale(s.running, Date.now()))) { sendResponse({ ok: false, error: "A run is already in progress" }); return; }
-      sendResponse({ ok: true });
-      await startFullRun("manual", null);
-    } else if (msg.type === "auto:setEnabled") {
-      const patch = { enabled: !!msg.enabled };
-      if (!msg.enabled) {
-        // Stop: drop the queue and pending retries (the item in flight finishes).
-        const s = await getState();
-        const items = {};
-        for (const [k, v] of Object.entries(s.items)) items[k] = v.status === "retry" || v.status === "pending" ? { ...v, status: v.status === "retry" ? "failed" : "skipped", retryAt: null } : v;
-        Object.assign(patch, { queue: [], items });
-      }
-      await setState(patch);
-      await ensureAlarms();
-      sendResponse({ ok: true });
+      if (starting || inMemoryRunning || (s.running && !A.lockIsStale(s.running, Date.now()))) { reply({ ok: false, error: "A run is already in progress" }); return; }
+      starting = true;
+      try {
+        const res = await startFullRun();
+        reply(res);
+        if (res.ok) await drain();
+      } finally { starting = false; }
+    } else if (msg.type === "auto:stop") {
+      await stopRun();
+      reply({ ok: true });
     } else {
-      sendResponse({ ok: false, error: "unknown message" });
+      reply({ ok: false, error: "unknown message" });
     }
-  } catch (e) { await logError("message " + msg.type, e); try { sendResponse({ ok: false, error: String(e.message || e) }); } catch (e2) {} } })();
+  } catch (e) { await logError("message " + msg.type, e); reply({ ok: false, error: String(e.message || e) }); } })();
   return true; // async response
 });
 
-// Also make sure alarms exist whenever the worker spins up (e.g. after an extension reload).
-safe("boot", async () => { await ensureAlarms(); await closeOrphanTab(); })();
+// Whenever the worker spins up (e.g. after an extension reload or a restart mid-run): clear old
+// scheduled alarms, re-create the tick if a run still has work, close a tab left behind.
+safe("boot", async () => { await migrate(); await ensureTick(); await closeOrphanTab(); })();

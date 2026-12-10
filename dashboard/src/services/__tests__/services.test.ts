@@ -100,7 +100,7 @@ describe('sheetsApi', () => {
     expect(records.find(r => r.property === 'Housr Koramangala' && r.checkin !== TODAY)?.soldOut).toBe('UNKNOWN');
   });
 
-  it('shares one unfiltered request for a few seconds and asks for 10,000 rows', async () => {
+  it('shares one unfiltered request for 15 seconds (unless asked for fresh data) and asks for 10,000 rows', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-08T08:00:00Z'));
     mockApi({ 'GET /api/pricing': pricingRows() });
@@ -108,9 +108,14 @@ describe('sheetsApi', () => {
     expect(a).toBe(b);
     expect(callsTo('GET', '/api/pricing')).toHaveLength(1);
     expect(callsTo('GET', '/api/pricing')[0].url).toBe('/api/pricing?limit=10000');
-    vi.setSystemTime(new Date('2026-12-08T08:00:06Z'));
+    vi.setSystemTime(new Date('2026-12-08T08:00:14Z'));
+    await sheetsApi.getPricingRecords();
+    expect(callsTo('GET', '/api/pricing')).toHaveLength(1);
+    vi.setSystemTime(new Date('2026-12-08T08:00:16Z'));
     await sheetsApi.getPricingRecords();
     expect(callsTo('GET', '/api/pricing')).toHaveLength(2);
+    await sheetsApi.getPricingRecords(undefined, { fresh: true });
+    expect(callsTo('GET', '/api/pricing')).toHaveLength(3);
   });
 
   it('drops the shared request after a failure so the next call retries', async () => {

@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const S = require('../scheduler.js');
 const A = require('../auto_core.js');
 
-const T = Date.UTC(2026, 11, 10, 5, 0);   // 10:30 AM IST (10 AM window)
+const T = Date.UTC(2026, 11, 10, 5, 0);   // 10:30 AM IST
+const RUN = A.policyAt(T, A.makeRunWindow(T));   // pace during a Run now run
 const q = (site, n, prefix = site) => Array.from({ length: n }, (_, i) => ({ key: `${prefix}${i}|${site}`, site }));
 
 test('MinHeap: pops in sorted order for random input, handles empty and duplicates', () => {
@@ -18,8 +19,8 @@ test('MinHeap: pops in sorted order for random input, handles empty and duplicat
   assert.deepEqual(out, [...values].sort((a, b) => a - b));
 });
 
-test('gapMs / afterPage: Housr 3-5 s, MakeMyTrip uses the window gap, a block doubles it (at most x4)', () => {
-  const am = A.policyAt(T), pm = A.policyAt(Date.UTC(2026, 11, 10, 8, 0));   // 10:30 AM and 1:30 PM IST
+test('gapMs / afterPage: Housr 3-5 s, MakeMyTrip uses the policy gap, a block doubles it (at most x4)', () => {
+  const am = A.policyAt(T), pm = RUN;   // defaults (no run window) and a manual run
   for (let i = 0; i < 300; i++) {
     const h = S.gapMs('housr', am, {});
     assert.ok(h >= 3000 && h <= 5000, String(h));
@@ -113,7 +114,7 @@ function realisticQueue() {
   return out;
 }
 
-for (const [label, policy, minSpeedup] of [['10 AM', A.policyAt(T), 1.4], ['1 PM', A.policyAt(Date.UTC(2026, 11, 10, 8, 0)), 1.6]]) {
+for (const [label, policy, minSpeedup] of [['default', A.policyAt(T), 1.4], ['manual run', RUN, 1.6]]) {
   test(`whole run (${label} pace): every page once, every site rests its full gap, Housr and its comps close together`, () => {
     const queue = realisticQueue();
     const workMs = 10000;
@@ -162,8 +163,8 @@ test('whole run with MakeMyTrip blocking twice: it pauses 15 min and slows down,
   assert.ok(starts.filter((s) => s.site !== 'makemytrip' && s.at > pause[0] && s.at < pause[1]).length >= 10, 'Goibibo/Housr kept going during the pause');
 });
 
-test('Goibibo rests twice the window gap (its proven-safe rate); MakeMyTrip uses the window gap', () => {
-  const pm = A.policyAt(Date.UTC(2026, 11, 10, 8, 0));
+test('Goibibo rests twice the policy gap (its proven-safe rate); MakeMyTrip uses the policy gap', () => {
+  const pm = RUN;
   for (let i = 0; i < 200; i++) {
     const g = S.gapMs('goibibo', pm, {});
     assert.ok(g >= 24000 && g <= 50000, String(g));
@@ -174,7 +175,7 @@ test('Goibibo rests twice the window gap (its proven-safe rate); MakeMyTrip uses
 });
 
 test('classifyResult: the 3rd "listing removed" page in a row on a site is a soft block', () => {
-  const pm = A.policyAt(Date.UTC(2026, 11, 10, 8, 0));
+  const pm = RUN;
   const dead = { ok: false, reason: 'listing_unavailable' };
   let pace = {};
   const seen = [];

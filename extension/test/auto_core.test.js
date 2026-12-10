@@ -190,10 +190,7 @@ test("dueRetries only returns retry items whose time has come, oldest first; ok 
   assert.deepEqual(A.summarize(items), { saved: 1, failed: 1, retry: 3 });
 });
 
-test("full run due after 3 h; stale lock after 3 min", () => {
-  assert.equal(A.fullRunDue(null, 5), true);
-  assert.equal(A.fullRunDue(0 + 1, 3 * 3600000 - 1), false);
-  assert.equal(A.fullRunDue(1, 3 * 3600000 + 1), true);
+test("stale lock after 3 min", () => {
   assert.equal(A.lockIsStale({ heartbeat: 1000 }, 1000 + 60000), false);
   assert.equal(A.lockIsStale({ heartbeat: 1000 }, 1000 + 4 * 60000), true);
   assert.equal(A.lockIsStale(null, 0), true);
@@ -265,7 +262,7 @@ test("fetchProperties calls ?action=properties&token=... and returns data", asyn
 });
 
 // ---------------------------------------------------------------------------
-// Daily windows: 10 AM–1 PM and 1 PM–4 PM IST (1 PM is the priority run)
+// Manual runs: no schedule; a run's retries live in its window (3 h from Run now)
 // ---------------------------------------------------------------------------
 {
   const test = require('node:test');
@@ -273,63 +270,94 @@ test("fetchProperties calls ?action=properties&token=... and returns data", asyn
   const A = require('../auto_core.js');
   const ist = (h, m = 0, day = 8) => Date.UTC(2026, 11, day, h, m) - 330 * 60000; // IST wall time -> UTC ms
 
-  test('windows: 10:00–12:59 is window 0, 13:00–15:59 is window 1, outside is null', () => {
-    assert.equal(A.windowAt(ist(9, 59)), null);
-    assert.equal(A.windowAt(ist(10, 0)).index, 0);
-    assert.equal(A.windowAt(ist(12, 59)).index, 0);
-    assert.equal(A.windowAt(ist(13, 0)).index, 1);
-    assert.equal(A.windowAt(ist(15, 59)).index, 1);
-    assert.equal(A.windowAt(ist(16, 0)), null);
-    assert.equal(A.windowAt(ist(13, 0)).slot, '2026-12-08#1');
+  test('no schedule: the clock windows and scheduled-run helpers are gone', () => {
+    for (const k of ['RUN_WINDOWS', 'nextWindowStart', 'shouldStartScheduledRun', 'MIN_MINUTES_LEFT_TO_START', 'FULL_RUN_MINUTES', 'fullRunDue', 'RUN_START_RETRY_MINUTES']) {
+      assert.equal(A[k], undefined, k);
+    }
   });
 
-  test('next window start: 10 AM, then 1 PM, then 10 AM tomorrow', () => {
-    assert.equal(A.nextWindowStart(ist(8, 0)), ist(10, 0));
-    assert.equal(A.nextWindowStart(ist(10, 0)), ist(13, 0));
-    assert.equal(A.nextWindowStart(ist(14, 0)), ist(10, 0, 9));
-    assert.equal(A.nextWindowStart(ist(23, 30)), ist(10, 0, 9));
+  test('run window: starts at Run now, lasts 3 h, at any hour of the day', () => {
+    for (const [h, m, day] of [[18, 0, 8], [2, 0, 9], [10, 0, 8], [23, 30, 8]]) {
+      const start = ist(h, m, day);
+      const w = A.makeRunWindow(start);
+      assert.deepEqual(w, { startMs: start, endMs: start + 180 * 60000, slot: `manual#${start}`, label: 'Manual run' });
+      assert.equal(A.windowAt(start, w), w);
+      assert.equal(A.windowAt(start + 180 * 60000 - 1, w), w);
+      assert.equal(A.windowAt(start + 180 * 60000, w), null, 'closed after 3 h');
+      assert.equal(A.windowAt(start - 1, w), null);
+    }
+    assert.equal(A.windowAt(ist(13, 0), null), null, 'no run: no window, whatever the time');
+    assert.equal(A.windowAt(ist(10, 0), undefined), null);
+    assert.equal(A.windowAt(ist(10, 0), { slot: 'x' }), null, 'malformed window');
   });
 
-  test('scheduled run starts once per window, catches up late, but not too late', () => {
-    assert.equal(A.shouldStartScheduledRun(ist(13, 0), '2026-12-08#0').index, 1);
-    assert.equal(A.shouldStartScheduledRun(ist(13, 20), '2026-12-08#1'), null, 'already ran this window');
-    assert.equal(A.shouldStartScheduledRun(ist(14, 30), '2026-12-08#0').index, 1, 'Chrome opened late: still runs');
-    assert.equal(A.shouldStartScheduledRun(ist(15, 30), '2026-12-08#0'), null, 'under 45 min left: skip');
-    assert.equal(A.shouldStartScheduledRun(ist(17, 0), null), null, 'outside windows: never');
+  test('policyAt: priority policy during a manual run, defaults outside it', () => {
+    const w = A.makeRunWindow(ist(18, 0));
+    const p = A.policyAt(ist(18, 5), w);
+    assert.deepEqual({ ...p }, { retryDelayMinutes: 10, maxRetries: 6, gapMinMs: 12000, gapMaxMs: 25000 });
+    const off = A.policyAt(ist(21, 0), w);
+    assert.deepEqual([off.retryDelayMinutes, off.maxRetries, off.gapMinMs, off.gapMaxMs], [A.RETRY_DELAY_MINUTES, A.MAX_RETRIES, A.GAP_MIN_MS, A.GAP_MAX_MS], 'window closed');
+    assert.deepEqual(A.policyAt(ist(13, 5)), A.policyAt(ist(13, 5), null), 'the clock alone gives no priority policy');
+    assert.equal(A.policyAt(ist(13, 5)).maxRetries, A.MAX_RETRIES);
   });
 
-  test('1 PM run retries every 10 min up to 6 times; 10 AM run 20 min up to 2', () => {
-    const p1 = A.policyAt(ist(13, 5));
-    const p0 = A.policyAt(ist(10, 5));
-    assert.equal(p1.maxRetries, 6); assert.equal(p1.retryDelayMinutes, 10);
-    assert.equal(p0.maxRetries, 2); assert.equal(p0.retryDelayMinutes, 20);
+  test('manual run at 6 PM: retries every 10 min up to 6 times', () => {
+    const w = A.makeRunWindow(ist(18, 0));
     let rec = { property: 'P', city: 'C', site: 'goibibo', url: 'u', attempts: 0 };
-    let t = ist(13, 5);
+    let t = ist(18, 5);
     for (let i = 0; i < 6; i++) {
-      rec = A.limitRetryToWindow(A.recordResult(rec, { ok: false, reason: 'captcha', nowMs: t, policy: A.policyAt(t) }), t);
+      rec = A.limitRetryToWindow(A.recordResult(rec, { ok: false, reason: 'captcha', nowMs: t, policy: A.policyAt(t, w) }), t, w);
       assert.equal(rec.status, 'retry', `attempt ${i + 1} schedules a retry`);
       assert.equal(rec.retryAt, t + 10 * 60000);
       t = rec.retryAt;
     }
-    rec = A.recordResult(rec, { ok: false, reason: 'captcha', nowMs: t, policy: A.policyAt(t) });
+    rec = A.recordResult(rec, { ok: false, reason: 'captcha', nowMs: t, policy: A.policyAt(t, w) });
     assert.equal(rec.status, 'failed', 'gives up after 6 retries');
   });
 
-  test('retries never run past the window end (1 PM / 4 PM)', () => {
-    const t = ist(15, 55);
-    const rec = A.limitRetryToWindow(A.recordResult({ attempts: 0 }, { ok: false, reason: 'no_price', nowMs: t, policy: A.policyAt(t) }), t);
+  test('retries never run past the run window end (start + 3 h)', () => {
+    const w = A.makeRunWindow(ist(18, 0));
+    const t = ist(20, 55);
+    const rec = A.limitRetryToWindow(A.recordResult({ attempts: 0 }, { ok: false, reason: 'no_price', nowMs: t, policy: A.policyAt(t, w) }), t, w);
     assert.equal(rec.status, 'failed');
     assert.match(rec.reason, /window closed/);
-    const early = ist(12, 50);
-    const rec2 = A.limitRetryToWindow(A.recordResult({ attempts: 0 }, { ok: false, reason: 'timeout', nowMs: early, policy: A.policyAt(early) }), early);
-    assert.equal(rec2.status, 'failed', '10 AM retry would land after 1 PM');
+    const t2 = ist(20, 45);
+    const ok = A.limitRetryToWindow(A.recordResult({ attempts: 0 }, { ok: false, reason: 'timeout', nowMs: t2, policy: A.policyAt(t2, w) }), t2, w);
+    assert.equal(ok.status, 'retry', 'a retry at 20:55 is still inside the 18:00-21:00 window');
+    const none = A.limitRetryToWindow(A.recordResult({ attempts: 0 }, { ok: false, reason: 'timeout', nowMs: t2, policy: A.policyAt(t2) }), t2, null);
+    assert.equal(none.status, 'failed', 'no run window: no retries');
   });
 
-  test('1 PM pace is faster than 10 AM pace', () => {
-    const am = A.policyAt(ist(10, 1)), pm = A.policyAt(ist(13, 1));
-    assert.deepEqual([am.gapMinMs, am.gapMaxMs], [20000, 40000]);
-    assert.deepEqual([pm.gapMinMs, pm.gapMaxMs], [12000, 25000]);
-    assert.deepEqual([A.policyAt(ist(17, 0)).gapMinMs, A.policyAt(ist(17, 0)).gapMaxMs], [A.GAP_MIN_MS, A.GAP_MAX_MS], 'outside a window');
+  test('expireRetries / closeExpiredRun: retries end with the window; the queue of an interrupted run is dropped', () => {
+    const w = A.makeRunWindow(ist(18, 0));
+    const items = {
+      a: { status: 'retry', retryAt: ist(20, 50), at: ist(20, 40), reason: 'captcha' },
+      b: { status: 'ok' },
+      q: { status: 'pending', reason: '' }
+    };
+    assert.equal(A.expireRetries(items, ist(20, 0), w), items, 'inside the window: unchanged');
+    const out = A.expireRetries(items, ist(21, 0), w);
+    assert.equal(out.a.status, 'failed'); assert.equal(out.a.reason, 'captcha (window closed)');
+    assert.equal(out.b, items.b);
+    const state = { queue: [{ key: 'q' }], items, runWindow: w };
+    const open = A.closeExpiredRun(state, ist(19, 0));
+    assert.equal(open.queue, state.queue); assert.equal(open.items, items);
+    assert.equal(A.closeExpiredRun(state, ist(21, 0)).queue, state.queue, 'a run that loaded a page 20 min ago keeps its queue');
+    const closed = A.closeExpiredRun(state, ist(21, 10));
+    assert.deepEqual(closed.queue, [], 'no page for 30 min after the window: interrupted run, dropped');
+    assert.equal(closed.items.q.status, 'failed'); assert.equal(closed.items.q.reason, 'window_closed');
+    assert.equal(closed.items.a.status, 'failed');
+    const legacy = A.closeExpiredRun({ queue: [], items: { x: { status: 'retry', retryAt: 5, at: 1 } } }, 10);
+    assert.equal(legacy.items.x.status, 'failed', 'retries from an old version (no run window) are closed');
+  });
+
+  test('runWorkPending: only a run\'s queue, retries or unsaved rows keep the tick alive', () => {
+    assert.equal(A.runWorkPending({}, 0), false);
+    assert.equal(A.runWorkPending(null, 0), false);
+    assert.equal(A.runWorkPending({ queue: [], outbox: [], items: { a: { status: 'ok' }, b: { status: 'failed' } } }, 0), false);
+    assert.equal(A.runWorkPending({ queue: [{ key: 'a' }] }, 0), true);
+    assert.equal(A.runWorkPending({ outbox: [{ id: 'x' }] }, 0), true);
+    assert.equal(A.runWorkPending({ items: { a: { status: 'retry', retryAt: 5 } } }, 0), true);
   });
 }
 

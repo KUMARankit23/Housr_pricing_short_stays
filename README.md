@@ -12,9 +12,9 @@ Browser ──/api──► Dashboard (Vercel) ──rewrite──► Backend (V
 
 | Folder | What it is |
 | --- | --- |
-| [`dashboard/`](dashboard) | React + TypeScript + Vite app. Shows tonight's prices, history, ratings and reviews, property links and CSV exports. |
+| [`dashboard/`](dashboard) | React + TypeScript + Vite app. Shows tonight's prices, history, ratings and reviews, comp sets, property links and CSV exports. The header search (Ctrl/⌘ K) finds a property and filters every page to it until you choose *All properties*. |
 | [`backend/`](backend) | Express API. Handles sign-in (ID + password) and proxies to Apps Script. The Apps Script token never reaches the browser. |
-| [`extension/`](extension) | Chrome extension (Manifest V3). Auto-captures prices and reviews daily, in the 10 AM–1 PM and 1–4 PM IST windows. The 1 PM run has priority. |
+| [`extension/`](extension) | Chrome extension (Manifest V3). Captures prices and reviews when you press **▶ Run now** in its popup (no schedule). Failed pages are retried for up to 3 hours after you start. |
 | [`apps_script/`](apps_script) | `Code.gs`, the Google Apps Script web app that reads and writes the spreadsheet. |
 | [`docs/`](docs) | [Deployment](docs/DEPLOYMENT.md) and [testing](docs/TESTING.md) guides. |
 
@@ -51,7 +51,7 @@ npm run dev               # http://localhost:5177, /api is proxied to the backen
 npm test --prefix backend          # API, security, chaos and cache tests
 npm test --prefix dashboard        # unit and component tests
 npm run test:e2e --prefix dashboard   # end-to-end in locally installed Chrome / Edge
-node --test extension/test/        # extension parsers, schedule and worker simulation
+node --test extension/test/        # extension parsers, run logic and worker simulation
 node apps_script/test/logic.test.js && node apps_script/test/chaos.test.js
 ```
 

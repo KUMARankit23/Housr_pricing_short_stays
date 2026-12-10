@@ -4,13 +4,13 @@ import { apiFetch } from './api';
 
 export const propertyService = {
   // Get all properties from backend.
-  async getAllProperties(): Promise<Property[]> {
-    return sheetsApi.getProperties();
+  async getAllProperties({ fresh = false }: { fresh?: boolean } = {}): Promise<Property[]> {
+    return sheetsApi.getProperties({ fresh });
   },
 
   // Get property by ID
-  async getProperty(id: string): Promise<Property | null> {
-    const properties = await this.getAllProperties();
+  async getProperty(id: string, { fresh = false }: { fresh?: boolean } = {}): Promise<Property | null> {
+    const properties = await this.getAllProperties({ fresh });
     return properties.find(p => p.id === id) || null;
   },
 
@@ -95,7 +95,8 @@ export const propertyService = {
   async togglePropertyActive(id: string): Promise<{ ok: boolean; message: string }> {
     // Get current status
     try {
-      const property = await this.getProperty(id);
+      // Read the current status fresh: it is about to be flipped.
+      const property = await this.getProperty(id, { fresh: true });
       if (!property) {
         return { ok: false, message: 'Property not found' };
       }

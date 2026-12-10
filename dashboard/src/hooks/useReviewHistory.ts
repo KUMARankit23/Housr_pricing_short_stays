@@ -1,20 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
-import { apiFetch } from '../services/api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePropertyFilter } from './propertyFilterContext';
+import { apiGetShared } from '../services/api';
 import { normalizeHistory, normalizeLog, type RatingPoint, type ReviewLogRow } from '../lib/reviewAnalytics';
 
 const REFRESH_MS = 5 * 60_000;
 
 /** Full review log + rating history (refreshed every 5 minutes while visible). */
 export function useReviewHistory() {
+  const filter = usePropertyFilter();
   const [log, setLog] = useState<ReviewLogRow[]>([]);
   const [history, setHistory] = useState<RatingPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  /** `fresh`: a Reload skips the few-seconds shared answer. */
+  const load = useCallback(async (fresh = false) => {
     try {
-      const [l, h] = await Promise.all([apiFetch('/reviews/log'), apiFetch('/ratings/history')]);
+      const [l, h] = await Promise.all([apiGetShared('/reviews/log', { fresh }), apiGetShared('/ratings/history', { fresh })]);
       if (!l.ok || !h.ok) throw new Error(`Review data unavailable (${l.status}/${h.status})`);
       const [lj, hj]: unknown[] = await Promise.all([l.json(), h.json()]);
       setLog(normalizeLog(Array.isArray(lj) ? lj : []));
@@ -28,11 +31,17 @@ export function useReviewHistory() {
     }
   }, []);
 
+  const reloadFresh = useCallback(() => load(true), [load]);
+
   useEffect(() => {
     const first = window.setTimeout(() => { void load(); }, 0);
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, REFRESH_MS);
     return () => { window.clearTimeout(first); window.clearInterval(timer); };
   }, [load]);
 
-  return { log, history, loading, error, updatedAt, reload: load };
+  // Narrowed to the property chosen in the header search (if any).
+  const visibleLog = useMemo(() => (filter.selected ? log.filter(r => filter.matches(r.property, r.city)) : log), [log, filter]);
+  const visibleHistory = useMemo(() => (filter.selected ? history.filter(r => filter.matches(r.property, r.city)) : history), [history, filter]);
+
+  return { log: visibleLog, history: visibleHistory, loading, error, updatedAt, reload: reloadFresh };
 }

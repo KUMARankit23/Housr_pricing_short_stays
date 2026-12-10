@@ -42,8 +42,11 @@ describe('Comp Sets page', () => {
     mockApi();
     render(<StayDateProvider><CompSets /></StayDateProvider>);
     const card = await screen.findByRole('button', { name: /open comp set for housr 38 medanta/i });
-    await waitFor(() => expect(within(card).getByText('0.84')).toBeInTheDocument());   // 1600 / median(1800, 2000)
-    expect(within(card).getByText('₹1,900')).toBeInTheDocument();
+    // Final incl. tax by default: 1792 / median(2016, 2240) = 0.84; there is no before-tax switch.
+    await waitFor(() => expect(within(card).getByText('0.84')).toBeInTheDocument());
+    expect(within(card).getByText('₹2,128')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /price basis/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Before tax' })).not.toBeInTheDocument();
     expect(within(card).getByText('Hold')).toBeInTheDocument();
     expect(screen.getByText('1')).toBeInTheDocument();   // one competitor needs links
 
@@ -52,7 +55,16 @@ describe('Comp Sets page', () => {
     const rows = within(table).getAllByRole('row');
     expect(rows[1]).toHaveTextContent('Housr 38 Medanta');
     expect(rows[2]).toHaveTextContent('Windchime 853');
-    expect(rows[2]).toHaveTextContent('−₹200 (−11%)');
+    expect(rows[2]).toHaveTextContent('−₹224 (−11%)');
+    const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers).toEqual(expect.arrayContaining(['Final incl. tax', 'Before tax']));
+    expect(rows[1]).toHaveTextContent('₹1,792'); expect(rows[1]).toHaveTextContent('₹1,600');
+    expect(rows[2]).toHaveTextContent('₹2,016'); expect(rows[2]).toHaveTextContent('₹1,800');
+    // The filters (Analysis / Manage comp sets) sit just above the competitors table.
+    const filters = screen.getByRole('region', { name: 'Comp set filters' });
+    const tableCard = screen.getByRole('region', { name: /housr and its competitors/i });
+    expect(filters.nextElementSibling).toBe(tableCard);
+    expect(screen.getByText(/Suggested:/)).toHaveTextContent('before tax');
     expect(rows[2]).toHaveTextContent('10 min from Housr');
     expect(within(table).getByText('No link')).toBeInTheDocument();
     expect(screen.getByText('Suggested action')).toBeInTheDocument();

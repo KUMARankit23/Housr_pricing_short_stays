@@ -25,17 +25,64 @@ describe('cacheKey', () => {
 });
 
 describe('createReadCache', () => {
-  test('hit within TTL, miss after TTL', async () => {
+  test('hit within TTL; after TTL a quick refresh is served; after the stale window it is a plain miss', async () => {
     const clock = { now: 0 };
-    const cache = createReadCache({ ttlMs: 60_000, now: () => clock.now });
+    const cache = createReadCache({ ttlMs: 60_000, staleMs: 30 * 60_000, now: () => clock.now });
     let loads = 0;
     const loader = async () => ++loads;
-    assert.equal(await cache.get('a', {}, loader), 1);
+    const seen = [];
+    assert.equal(await cache.get('a', {}, loader, s => seen.push(s)), 1);
     clock.now = 59_999;
-    assert.equal(await cache.get('a', {}, loader), 1);
+    assert.equal(await cache.get('a', {}, loader, s => seen.push(s)), 1);
     clock.now = 60_000;
-    assert.equal(await cache.get('a', {}, loader), 2);
-    assert.deepEqual({ hits: cache.stats.hits, misses: cache.stats.misses }, { hits: 1, misses: 2 });
+    assert.equal(await cache.get('a', {}, loader, s => seen.push(s)), 2, 'stale entry refreshed in time: the new value');
+    clock.now = 60_000 + 60_000 + 30 * 60_000;
+    assert.equal(await cache.get('a', {}, loader, s => seen.push(s)), 3);
+    assert.deepEqual(seen, ['miss', 'hit', 'refreshed', 'miss']);
+    assert.deepEqual({ hits: cache.stats.hits, misses: cache.stats.misses, refreshed: cache.stats.refreshed }, { hits: 1, misses: 2, refreshed: 1 });
+  });
+
+  test('stale-while-revalidate: a slow refresh serves the old value, and the refresh lands for the next request', async () => {
+    const clock = { now: 0 };
+    const timers = [];
+    const cache = createReadCache({ ttlMs: 1000, staleWaitMs: 2500, now: () => clock.now, setTimer: fn => { timers.push(fn); return timers.length; }, clearTimer: () => undefined });
+    await cache.get('a', {}, async () => 'v1');
+    clock.now = 5000;
+    const gate = deferred();
+    const seen = [];
+    const answer = cache.get('a', {}, () => gate.promise, s => seen.push(s));
+    timers.at(-1)(); // Apps Script slower than staleWaitMs
+    assert.equal(await answer, 'v1');
+    assert.deepEqual(seen, ['stale']);
+    gate.resolve('v2');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(await cache.get('a', {}, async () => 'never'), 'v2', 'the background refresh was stored');
+    assert.equal(cache.stats.staleServed, 1);
+  });
+
+  test('stale-if-error: a failed refresh serves the old value; nothing cached means the error goes through', async () => {
+    const clock = { now: 0 };
+    const cache = createReadCache({ ttlMs: 1000, now: () => clock.now });
+    await cache.get('a', {}, async () => 'old');
+    clock.now = 2000;
+    const seen = [];
+    assert.equal(await cache.get('a', {}, async () => { throw new Error('down'); }, s => seen.push(s)), 'old');
+    assert.deepEqual(seen, ['stale-error']);
+    await assert.rejects(cache.get('fresh-key', {}, async () => { throw new Error('down'); }), /down/);
+    clock.now = 2000 + 31 * 60_000; // past the stale window: no fallback any more
+    await assert.rejects(cache.get('a', {}, async () => { throw new Error('down'); }), /down/);
+  });
+
+  test('a stale refresh that never settles does not leak an unhandled rejection', async () => {
+    const clock = { now: 0 };
+    const cache = createReadCache({ ttlMs: 1, staleWaitMs: 1, now: () => clock.now });
+    await cache.get('a', {}, async () => 'old');
+    clock.now = 10;
+    const gate = deferred();
+    assert.equal(await cache.get('a', {}, () => gate.promise), 'old');
+    gate.reject(new Error('late failure'));
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(cache.size, 1);
   });
 
   test('different params are different entries', async () => {
@@ -80,13 +127,15 @@ describe('createReadCache', () => {
     assert.equal(cache.size, 0);
   });
 
-  test('invalidate clears entries and in-flight loads; stale in-flight results are not stored', async () => {
+  test('invalidate forces a fresh read (old value only if Apps Script then fails); in-flight results are not stored', async () => {
     const cache = createReadCache();
     await cache.get('a', {}, async () => 'old');
     const gate = deferred();
     const slowOld = cache.get('b', {}, () => gate.promise);
     cache.invalidate();
-    assert.equal(cache.size, 0);
+    assert.equal(await cache.get('a', {}, async () => 'after-write'), 'after-write', 'no stale answer after a write');
+    cache.invalidate();
+    assert.equal(await cache.get('a', {}, async () => { throw new Error('down'); }), 'after-write', 'falls back only on failure');
     let freshLoads = 0;
     const fresh = cache.get('b', {}, async () => { freshLoads += 1; return 'new'; });
     gate.resolve('stale');

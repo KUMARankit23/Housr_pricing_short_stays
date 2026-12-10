@@ -101,7 +101,8 @@ export const CompSets: React.FC = () => {
 
   const [view, setView] = useState<View>('overview');
   const [site, setSite] = useState<CompSite>('makemytrip');
-  const [basis, setBasis] = useState<PriceBasis>('pretax');
+  // Prices are compared as the guest pays them; floor, ceiling and suggestions stay before tax.
+  const basis: PriceBasis = 'final';
   const [city, setCity] = useState('all');
   const [night, setNight] = useState(stay.night);
   const [open, setOpen] = useState<string | null>(null);
@@ -143,7 +144,7 @@ export const CompSets: React.FC = () => {
   const exportOverview = () => {
     const cols: CsvColumn<CompSnapshot>[] = [
       { header: 'Stay night', value: (s) => s.night }, { header: 'OTA', value: (s) => COMP_SITE_LABEL[s.site] },
-      { header: 'Price basis', value: () => (basis === 'pretax' ? 'Before tax' : 'Final incl. tax') },
+      { header: 'Price basis', value: () => 'Final incl. tax' },
       { header: 'Housr property', value: (s) => s.rule.housrProperty }, { header: 'Comp set', value: (s) => s.rule.compSetId },
       { header: 'Housr price', value: (s) => s.housr.price }, { header: 'Housr status', value: (s) => s.housr.status },
       { header: 'Comp median', value: (s) => s.median }, { header: 'Comp min', value: (s) => s.min }, { header: 'Comp max', value: (s) => s.max },
@@ -151,20 +152,20 @@ export const CompSets: React.FC = () => {
       { header: 'Target index', value: (s) => s.rule.targetIndex }, { header: 'Rank', value: (s) => s.rank }, { header: 'Of', value: (s) => s.rankOf },
       { header: 'Competitors sold out', value: (s) => s.soldOut }, { header: 'Competitors with price', value: (s) => s.available },
       { header: 'Housr rating', value: (s) => s.housr.rating }, { header: 'Comp median rating', value: (s) => s.medianRating },
-      { header: 'Suggested action', value: (s) => s.action.label }, { header: 'Suggested price', value: (s) => s.action.suggestedPrice }
+      { header: 'Suggested action', value: (s) => s.action.label }, { header: 'Suggested price before tax', value: (s) => s.action.suggestedPrice }
     ];
     const n = downloadCsv(csvFileName('comp-sets', night, site, basis), cols, snapshots);
     setMsg(`Downloaded ${n} rows`);
   };
   const exportDetail = (s: CompSnapshot) => {
-    type Row = { name: string; role: string; status: string; price: number | null; final: number | null; gap: number | null; rating: number | null; ratings: number | null; captured: string | null; minutes: number | null };
+    type Row = { name: string; role: string; status: string; price: number | null; pretax: number | null; gap: number | null; rating: number | null; ratings: number | null; captured: string | null; minutes: number | null };
     const rows: Row[] = [
-      { name: `${s.rule.housrProperty} (Housr)`, role: 'Housr', status: s.housr.status, price: s.housr.price, final: s.housr.final, gap: null, rating: s.housr.rating, ratings: s.housr.ratingsCount, captured: s.housr.capturedAt, minutes: 0 },
-      ...s.entries.map((e) => ({ name: e.competitor, role: e.role, status: e.status, price: e.price, final: e.final, gap: e.gap, rating: e.rating, ratings: e.ratingsCount, captured: e.capturedAt, minutes: e.minutesFromHousr }))
+      { name: `${s.rule.housrProperty} (Housr)`, role: 'Housr', status: s.housr.status, price: s.housr.price, pretax: s.housr.pretax, gap: null, rating: s.housr.rating, ratings: s.housr.ratingsCount, captured: s.housr.capturedAt, minutes: 0 },
+      ...s.entries.map((e) => ({ name: e.competitor, role: e.role, status: e.status, price: e.price, pretax: e.pretax, gap: e.gap, rating: e.rating, ratings: e.ratingsCount, captured: e.capturedAt, minutes: e.minutesFromHousr }))
     ];
     const n = downloadCsv(csvFileName('comp-set', s.rule.housrProperty, night, site), [
       { header: 'Property', value: (r) => r.name }, { header: 'Role', value: (r) => r.role }, { header: 'Status', value: (r) => r.status },
-      { header: basis === 'pretax' ? 'Price before tax' : 'Final price', value: (r) => r.price }, { header: 'Final incl. tax', value: (r) => r.final },
+      { header: 'Final incl. tax', value: (r) => r.price }, { header: 'Price before tax', value: (r) => r.pretax },
       { header: 'Housr minus this', value: (r) => r.gap }, { header: 'Rating', value: (r) => r.rating }, { header: 'Ratings count', value: (r) => r.ratings },
       { header: 'Captured at', value: (r) => r.captured }, { header: 'Minutes from Housr capture', value: (r) => r.minutes }
     ] as CsvColumn<Row>[], rows);
@@ -172,9 +173,9 @@ export const CompSets: React.FC = () => {
   };
 
   const loading = comp.loading && !comp.rules.length;
-
-  return (
-    <div className="mx-auto max-w-content space-y-6 p-4 sm:p-6 lg:p-8">
+  // With a property open, the filters sit just above its competitors table.
+  const filtersAboveTable = view === 'overview' && !!selected;
+  const filters = (
       <section className="relative z-10 rounded-lg border border-line bg-surface-1 shadow-sm" aria-label="Comp set filters">
         <div className="brand-bar rounded-b-none" aria-hidden="true" />
         <div className="space-y-4 p-4 sm:p-5">
@@ -204,13 +205,6 @@ export const CompSets: React.FC = () => {
                   ))}
                 </div>
               </div>
-              <div className="field">
-                <span className="label">Price</span>
-                <div className="flex gap-1" role="group" aria-label="Price basis">
-                  <button type="button" className="chip" aria-pressed={basis === 'pretax'} onClick={() => setBasis('pretax')}>Before tax</button>
-                  <button type="button" className="chip" aria-pressed={basis === 'final'} onClick={() => setBasis('final')}>Final incl. tax</button>
-                </div>
-              </div>
               <label className="field">
                 <span className="label">City</span>
                 <select className="select h-9 w-40 rounded-full" value={city} onChange={(e) => setCity(e.target.value)}>
@@ -225,9 +219,14 @@ export const CompSets: React.FC = () => {
             </div>
           )}
           {comp.error && <p className="text-xs" style={{ color: 'var(--danger-fg)' }}>{comp.error}</p>}
-          {basis === 'pretax' && view === 'overview' && <p className="text-xs text-ink-muted">Before tax = price after visible discounts, before taxes (how the rate rules' floor and ceiling are set). Same night, same OTA; sold-out competitors are left out of the median and rank.</p>}
+          {view === 'overview' && <p className="text-xs text-ink-muted">Prices are final incl. tax (what the guest pays). Floor, ceiling and the suggested price are before tax, as the rate rules are set. Same night, same OTA; sold-out competitors are left out of the median and rank.</p>}
         </div>
       </section>
+  );
+
+  return (
+    <div className="mx-auto max-w-content space-y-6 p-4 sm:p-6 lg:p-8">
+      {!filtersAboveTable && filters}
 
       {loading && <p className="text-sm text-ink-muted" role="status">Loading comp sets…</p>}
       {!loading && !comp.rules.length && !comp.error && (
@@ -295,7 +294,7 @@ export const CompSets: React.FC = () => {
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-white/70">Suggested action</p>
                 <p className="mt-1 text-xl font-extrabold">{selected.action.label}</p>
                 <p className="text-xs text-white/80">{selected.action.detail}</p>
-                {selected.action.suggestedPrice != null && <p className="mt-1 text-sm">Suggested: <b>{inr(selected.action.suggestedPrice)}</b> {basis === 'pretax' ? 'before tax' : 'incl. tax'}</p>}
+                {selected.action.suggestedPrice != null && <p className="mt-1 text-sm">Suggested: <b>{inr(selected.action.suggestedPrice)}</b> before tax</p>}
                 <p className="mt-1 text-[11px] text-white/60">Floor {inr(selected.rule.floor)} · ceiling {inr(selected.rule.ceiling)} · target {idx(selected.rule.targetIndex)}. Check pickup before cutting.</p>
               </div>
             </div>
@@ -310,6 +309,8 @@ export const CompSets: React.FC = () => {
             <Tile icon={Target} label={`Last ${share.nights} compared nights`} value={`${share.cheapest} / ${share.middle} / ${share.dearest}`} sub="Cheapest / middle / dearest" />
           </section>
 
+          {filters}
+
           <section className="card" aria-labelledby="comp-table">
             <h2 id="comp-table" className="mb-3 text-base font-bold text-ink-primary panel-title">Housr and its competitors · {formatDay(night)} · {COMP_SITE_LABEL[site]}</h2>
             <div className="table-wrap">
@@ -317,7 +318,8 @@ export const CompSets: React.FC = () => {
                 <thead>
                   <tr>
                     <th scope="col">Property</th><th scope="col">Role</th><th scope="col">Status</th>
-                    <th scope="col" className="text-right">{basis === 'pretax' ? 'Before tax' : 'Final'}</th>
+                    <th scope="col" className="text-right">Final incl. tax</th>
+                    <th scope="col" className="text-right">Before tax</th>
                     <th scope="col" className="text-right">Housr − this</th>
                     <th scope="col">Rating</th><th scope="col">Captured</th>
                   </tr>
@@ -328,6 +330,7 @@ export const CompSets: React.FC = () => {
                     <td>—</td>
                     <td><span className="badge" data-tone={STATUS_TONE[selected.housr.status]}>{STATUS_TEXT[selected.housr.status]}</span></td>
                     <td className="text-right font-bold tabular-nums">{inr(selected.housr.price)}</td>
+                    <td className="text-right tabular-nums text-ink-muted">{inr(selected.housr.pretax)}</td>
                     <td className="text-right">—</td>
                     <td className="tabular-nums">{selected.housr.rating != null ? `${selected.housr.rating}★` : '—'}{selected.housr.ratingsCount != null && <span className="text-ink-muted"> ({selected.housr.ratingsCount})</span>}</td>
                     <td className="text-xs text-ink-muted">{selected.housr.capturedAt ? formatTimestamp(selected.housr.capturedAt) : '—'}</td>
@@ -344,6 +347,7 @@ export const CompSets: React.FC = () => {
                         <td><span className="badge" data-tone="neutral">{e.role}</span></td>
                         <td><span className="badge" data-tone={STATUS_TONE[e.status]}>{STATUS_TEXT[e.status]}</span></td>
                         <td className="text-right tabular-nums">{inr(e.price)}</td>
+                        <td className="text-right tabular-nums text-ink-muted">{inr(e.pretax)}</td>
                         <td className="text-right tabular-nums" style={{ color: e.gap == null ? undefined : e.gap > 0 ? 'var(--danger-fg)' : 'var(--success-fg)' }}>
                           {e.gap == null ? '—' : `${sinr(e.gap)} (${pct(e.gapPct)})`}
                         </td>

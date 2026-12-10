@@ -41,7 +41,7 @@ No suite needs network access or real secrets: the Apps Script and the OTA pages
 
 ### Extension
 - Price parsers for Housr, MakeMyTrip and Goibibo. Sold-out and not-available pages are detected.
-- The 10 AM and 1 PM IST run windows, retries, and a fake-clock simulation of the background worker.
+- Manual runs (nothing starts without Run now), retries inside the 3-hour run window, Stop run, and a fake-clock simulation of the background worker.
 - Review extraction and stable review IDs.
 - Regression tests for bugs found on live pages.
 

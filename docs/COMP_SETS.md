@@ -13,8 +13,12 @@ stay night and the same OTA (MakeMyTrip with MakeMyTrip, Goibibo with Goibibo).
 
 ## Calculations (plain code, no AI)
 
-- **Price basis:** *Before tax* (default) = price after visible discounts, before taxes, which is how the
-  tracker's floor and ceiling are set. *Final* = what the guest pays including taxes.
+- **Prices compared:** *Final incl. tax*, what the guest pays. The competitor table also shows each price
+  *before tax* (after visible discounts, before taxes). There is no switch.
+- **Floor, ceiling and the suggested price are before tax**, because that is how the tracker's rate rules are
+  set and how the price is entered on the OTA. The before-floor / above-ceiling checks use Housr's before-tax price.
+- With a property open, the filters (Analysis / Manage comp sets, stay night, OTA, city) sit just above the
+  *Housr and its competitors* table.
 - **Index** = Housr price ÷ median of competitors with a price. 1.00 = the market median.
 - **Rank** = Housr's position among Housr + competitors with a price (1 = cheapest).
 - Sold-out competitors are left out of median, rank, min and max, and counted separately.
@@ -44,7 +48,7 @@ stay night and the same OTA (MakeMyTrip with MakeMyTrip, Goibibo with Goibibo).
    page link. Only `https://…makemytrip.com` and `https://…goibibo.com` links are accepted. Competitors
    without a link are shown as "No link" and are not collected.
 4. **Reload the extension** (chrome://extensions → reload) so it picks up the new code. The next run
-   (or **Run now**) collects competitors too.
+   (press **Run now**) collects competitors too.
 
 ## Run time
 

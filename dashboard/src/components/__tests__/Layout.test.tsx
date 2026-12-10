@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Sidebar } from '../layout/Sidebar';
 import { Header } from '../layout/Header';
@@ -10,6 +10,18 @@ import { KPICard } from '../cards/KPICard';
 import { DownloadButton, DownloadMenu } from '../ui/DownloadButton';
 import { Building2 } from 'lucide-react';
 import { mockApi } from '../../test/api';
+import { propertyRows } from '../../test/fixtures';
+import { PropertyFilterProvider } from '../../hooks/usePropertyFilter';
+import { usePropertyFilter } from '../../hooks/propertyFilterContext';
+import { PropertyFilterBar } from '../layout/PropertyFilterBar';
+
+/** Shows the current global property filter so tests can read it. */
+const optionTexts = () => screen.getAllByRole('option').map(o => (o.querySelector('.option-text') ?? o).textContent);
+
+function FilterProbe() {
+  const { selected } = usePropertyFilter();
+  return <output data-testid="probe">{selected ? `${selected.name}|${selected.city}` : 'none'}</output>;
+}
 
 describe('Sidebar', () => {
   it('opens the mobile drawer, traps focus, closes on Escape and restores focus', async () => {
@@ -88,7 +100,7 @@ describe('Header', () => {
   });
 });
 
-describe('Header back and page search', () => {
+describe('Header back and property search', () => {
   it('Back names the previous page and calls it', async () => {
     const user = userEvent.setup();
     const go = vi.fn();
@@ -97,32 +109,82 @@ describe('Header back and page search', () => {
     expect(go).toHaveBeenCalledTimes(1);
   });
 
-  it('jumps to a page by typing, with the keyboard shortcut, and closes on Escape', async () => {
+  it('searches properties (not pages) and sets the global property filter', async () => {
+    window.sessionStorage.clear();
+    mockApi({ 'GET /api/properties': propertyRows() });
     const user = userEvent.setup();
-    const onJump = vi.fn();
-    render(<Header title="Dashboard Overview" onJump={onJump} />);
-    const trigger = screen.getByRole('button', { name: 'Search or jump to a page' });
+    render(<PropertyFilterProvider><Header title="Dashboard Overview" showSearch /><FilterProbe /></PropertyFilterProvider>);
+    const trigger = screen.getByRole('button', { name: 'Search properties' });
     await user.click(trigger);
-    expect(screen.getAllByRole('option')).toHaveLength(9);
-    await user.type(screen.getByRole('combobox', { name: 'Jump to page' }), 'review');
-    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Ratings & ReviewsPortfolio']);
-    await user.keyboard('{Enter}');
-    expect(onJump).toHaveBeenCalledWith('ratings');
-    expect(screen.queryByRole('dialog', { name: 'Jump to a page' })).not.toBeInTheDocument();
-
-    await user.keyboard('{Control>}k{/Control}');
-    const box = screen.getByRole('combobox', { name: 'Jump to page' });
+    const box = screen.getByRole('combobox', { name: 'Search properties' });
     expect(box).toHaveFocus();
-    expect(box).toHaveValue('');
-    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
-    expect(onJump).toHaveBeenLastCalledWith('intelligence');
+    // Active properties first (alphabetical), the inactive one last and marked
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(5));
+    expect(optionTexts()).toEqual([
+      'Housr BanjaraHyderabad', 'Housr KoramangalaBengaluru', 'Housr VizagVizag', 'Housr WakadPune', 'Housr GachibowliHyderabad · inactive'
+    ]);
+    expect(screen.queryByText(/Ratings & Reviews/)).not.toBeInTheDocument(); // no pages in the list
 
-    await user.click(trigger);
+    // Search by city, several words, any order
+    await user.type(box, 'hyderabad');
+    expect(optionTexts()).toEqual(['Housr BanjaraHyderabad', 'Housr GachibowliHyderabad · inactive']);
+    await user.clear(box);
+    await user.type(box, 'pune wak');
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog', { name: 'Search properties' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('probe')).toHaveTextContent('Housr Wakad|Pune');
+    expect(screen.getByRole('button', { name: 'Property: Housr Wakad. Search properties' })).toHaveFocus();
+
+    // Ctrl+K reopens with "All properties" first and the chosen one ticked
+    await user.keyboard('{Control>}k{/Control}');
+    expect(screen.getByRole('combobox')).toHaveValue('');
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('All properties');
+    expect(screen.getByLabelText('Selected')).toBeInTheDocument();
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}'); // All, Banjara, Koramangala
+    expect(screen.getByTestId('probe')).toHaveTextContent('Housr Koramangala|Bengaluru');
+    await user.keyboard('{Control>}k{/Control}{Enter}');
+    expect(screen.getByTestId('probe')).toHaveTextContent('none');
+
+    // No match, then Escape returns focus to the trigger
+    await user.click(screen.getByRole('button', { name: 'Search properties' }));
     await user.type(screen.getByRole('combobox'), 'zzz');
-    expect(screen.getByText('No page matches “zzz”.')).toBeInTheDocument();
+    expect(screen.getByText('No property matches “zzz”.')).toBeInTheDocument();
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog', { name: 'Jump to a page' })).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Search properties' })).toHaveFocus();
+  });
+
+  it('property search: a clear message when the property list cannot load', async () => {
+    mockApi({ 'GET /api/properties': { status: 502, body: { error: 'Could not reach the pricing data source.' } } });
+    const user = userEvent.setup();
+    render(<PropertyFilterProvider><Header title="x" showSearch /></PropertyFilterProvider>);
+    await user.click(screen.getByRole('button', { name: 'Search properties' }));
+    expect(await screen.findByText('Could not load properties. Try again in a minute.')).toBeInTheDocument();
+  });
+
+  it('no search box unless asked for', () => {
+    render(<Header title="x" />);
+    expect(screen.queryByRole('button', { name: /Search properties/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('PropertyFilterBar', () => {
+  it('shows the chosen property, links to its pages and clears the filter', async () => {
+    window.sessionStorage.setItem('housr-property-filter', JSON.stringify({ name: 'Housr Wakad', city: 'Pune' }));
+    const user = userEvent.setup();
+    const onPageChange = vi.fn();
+    render(<PropertyFilterProvider><PropertyFilterBar currentPage="compsets" onPageChange={onPageChange} /><FilterProbe /></PropertyFilterProvider>);
+    const bar = screen.getByRole('region', { name: 'Property filter' });
+    expect(bar).toHaveTextContent('Showing only');
+    expect(bar).toHaveTextContent('Housr Wakad · Pune');
+    const pages = within(screen.getByRole('navigation', { name: 'Pages for Housr Wakad' })).getAllByRole('button');
+    expect(pages.map(b => b.textContent)).toEqual(['Overview', 'Property Pricing', 'Pricing Intelligence', 'Comp Sets', 'Historical Analytics', 'Ratings & Reviews', 'Property Management', 'Collection Logs']);
+    expect(screen.getByRole('button', { name: 'Comp Sets' })).toHaveAttribute('aria-current', 'page');
+    await user.click(screen.getByRole('button', { name: 'Ratings & Reviews' }));
+    expect(onPageChange).toHaveBeenCalledWith('ratings');
+    await user.click(screen.getByRole('button', { name: 'Show all properties' }));
+    expect(screen.queryByRole('region', { name: 'Property filter' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('probe')).toHaveTextContent('none');
   });
 });
 
@@ -137,6 +199,20 @@ describe('PageIntro', () => {
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(PAGES.compsets.takeaways.length);
+  });
+
+  it('the banner shows the property chosen in the search (room photo only when it has none)', () => {
+    window.sessionStorage.setItem('housr-property-filter', JSON.stringify({ name: 'Housr Wakad', city: 'Pune' }));
+    const { container, unmount } = render(<PropertyFilterProvider><PageIntro page={PAGES.compsets} /></PropertyFilterProvider>);
+    const banner = () => container.querySelector<HTMLElement>('.page-banner')?.style.backgroundImage ?? '';
+    expect(banner()).toContain('/brand/properties/housr-wakad.webp');
+    unmount();
+    window.sessionStorage.setItem('housr-property-filter', JSON.stringify({ name: 'Housr Banjara', city: 'Hyderabad' }));
+    const other = render(<PropertyFilterProvider><PageIntro page={PAGES.compsets} /></PropertyFilterProvider>);
+    const bg = other.container.querySelector<HTMLElement>('.page-banner')?.style.backgroundImage ?? '';
+    expect(bg).not.toContain('/brand/properties/');
+    expect(bg).toContain(`/brand/banners/housr-${PAGES.compsets.banner}.webp`);
+    window.sessionStorage.clear();
   });
 
   it('every page banner shows one of the Housr room photos', () => {

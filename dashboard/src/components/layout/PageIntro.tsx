@@ -2,25 +2,30 @@ import { useEffect, useId, useState } from 'react';
 import { ChevronDown, MapPin, Sparkles } from 'lucide-react';
 import { bannerUrl, type PageMeta } from '../../lib/pageMeta';
 import { propertyPhoto } from '../../lib/propertyPhotos';
+import { usePropertyFilter } from '../../hooks/propertyFilterContext';
 
 /**
  * Top of every page: a collapsible "Key takeaways" bar (how to read the page) and a slim banner
  * with the page name and what it shows. Presentation only. Render with key={page.id} so the bar
- * starts collapsed on every page.
+ * starts collapsed on every page. While a property is chosen in the header search, the banner shows
+ * that property's photo and name (or a plain room photo if Housr has not published one).
  */
 export const PageIntro: React.FC<{ page: PageMeta }> = ({ page }) => {
   const [open, setOpen] = useState(false);
   const panelId = useId();
-  const photo = propertyPhoto(page.bannerProperty);
+  const { selected } = usePropertyFilter();
+  const bannerProperty = selected ? selected.name : page.bannerProperty;
+  const photo = propertyPhoto(bannerProperty);
   // Name the property only once its photo has actually loaded (otherwise a room photo shows).
-  const [photoShown, setPhotoShown] = useState(false);
+  const [loadedPhoto, setLoadedPhoto] = useState<string | null>(null);
   useEffect(() => {
     if (!photo) return;
     const probe = new Image();
-    probe.onload = () => setPhotoShown(true);
+    probe.onload = () => setLoadedPhoto(photo);
     probe.src = photo;
     return () => { probe.onload = null; };
   }, [photo]);
+  const photoShown = !!photo && loadedPhoto === photo;
   const layers = [photo && `url(${photo})`, `url(${bannerUrl(page.banner)})`].filter(Boolean).join(', ');
 
   return (
@@ -48,7 +53,7 @@ export const PageIntro: React.FC<{ page: PageMeta }> = ({ page }) => {
 
       <div className="page-banner" style={{ backgroundImage: `var(--banner-shade), ${layers}` }}>
         {photoShown && (
-          <span className="banner-chip"><MapPin aria-hidden="true" size={12} /> {page.bannerProperty}</span>
+          <span className="banner-chip"><MapPin aria-hidden="true" size={12} /> {bannerProperty}</span>
         )}
         <p className="page-banner-text">
           <strong>{page.label}</strong>

@@ -104,11 +104,12 @@ Everyone is signed out and must use the new ID and password.
 The extension runs on your computer and writes to the Google Sheet. The live dashboard reads
 the sheet, so new prices show up for everyone automatically.
 
-1. Keep Chrome open and the computer awake between **10 AM and 4 PM IST**.
-   - The extension runs by itself at 10 AM and 1 PM; the 1 PM run has priority.
-   - If a run fails, it retries until 1 PM (morning run) or 4 PM (afternoon run).
-2. To run it now: click the extension icon → **▶ Run now**.
-3. Afterwards, check the dashboard's **Collection Logs** page.
+1. Whenever you want fresh prices, click the extension icon → **▶ Run now**.
+   - The extension never runs by itself: there is no schedule.
+   - Keep Chrome open and the computer awake until the run finishes. Failed pages are retried,
+     and retries can continue for up to 3 hours after you press Run now.
+   - To end a run early, press **■ Stop run**.
+2. Afterwards, check the dashboard's **Collection Logs** page.
 
 First-time setup on a computer:
 
@@ -137,8 +138,20 @@ The web app URL stays the same.
 | "The server is not set up yet…" | A backend variable is missing or invalid | Check the variables table, then redeploy |
 | "Can't reach the server…" | You are offline, or Vercel is down | Check your internet and try again |
 | "The server had a problem…", or pages say they could not load data | Apps Script is down, or its URL or token changed | Open the Apps Script URL. Check that `APPS_SCRIPT_URL` and `APPS_SCRIPT_TOKEN` match Apps Script |
-| No new prices today | The extension did not run | Chrome was closed or the computer was asleep. Press **Run now** |
+| "The pricing data source took too long to respond." | Apps Script did not answer in 12 seconds, twice in a row, and the server had nothing saved yet to show instead | Reload in a minute. Once a list has loaded, the server keeps it for 30 minutes and shows it while Apps Script is slow or down; the response header `X-Data-Cache` says `stale` or `stale-error` when that happens |
+| No new prices today | Nobody pressed Run now, or Chrome was closed / the computer slept during the run | Press **Run now** and keep Chrome open until it finishes |
 | Signed out unexpectedly | The session ended (8 hours idle or 7 days total), or the secret changed | Sign in again |
+
+### Why pages load fast
+
+- The backend keeps each list (properties, prices, reviews, comp sets) in memory for 60 seconds. After that it
+  asks Apps Script again but waits at most 2.5 seconds; if Apps Script is slower, or fails, it serves the last good
+  copy (up to 30 minutes old) and stores the new answer for the next request. After any change you make in the
+  dashboard, the next read always waits for fresh data.
+- A read that times out (12 s) or fails in transit is retried once. Writes are never retried.
+- In the browser, the search box, the page and its cards share one request per list for 15 seconds.
+- Each Vercel instance has its own memory, so the very first load after a quiet spell waits for Apps Script
+  (usually 2–4 seconds).
 
 ## Day-to-day changes
 

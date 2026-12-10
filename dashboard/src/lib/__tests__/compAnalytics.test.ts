@@ -108,10 +108,19 @@ describe('snapshot for one property, night and OTA', () => {
     expect(s.ratingGap).toBeCloseTo(-0.45);
     expect(s.higherRated).toBe(2);
   });
-  it('final-price basis compares prices including tax and skips floor/ceiling', () => {
+  it('final-price basis compares prices including tax; floor, ceiling and suggestion stay before tax', () => {
     const f = compSnapshot({ ...base, night: NIGHT, basis: 'final' });
     expect(f.housr.price).toBe(1792);
+    expect(f.housr.pretax).toBe(1600);
     expect(f.median).toBe((1680 + 2016) / 2);
+    expect(f.entries.find(e => e.compId === 'GGN-5-a')).toMatchObject({ price: 1680, pretax: 1500, final: 1680 });
+    const pre = compSnapshot({ ...base, night: NIGHT, basis: 'pretax' });
+    const floored = (s: typeof f) => suggestAction({ index: s.index, target: s.rule.targetIndex, soldOut: s.soldOut, price: s.housr.pretax, floor: 1700, ceiling: null, maxChange: null });
+    expect(floored(f)).toMatchObject({ code: 'below_floor', suggestedPrice: 1700 });
+    expect(floored(pre)).toMatchObject({ code: 'below_floor', suggestedPrice: 1700 });
+    const highFloor = compSnapshot({ ...base, night: NIGHT, basis: 'final', rule: { ...base.rule, floor: 1700 } });
+    expect(highFloor.action.code).toBe('below_floor');
+    expect(highFloor.action.detail).toContain('₹1600');
   });
   it('Housr sold out or missing → no index and a clear action', () => {
     const sold = compSnapshot({ ...base, night: NIGHT, housrRecords: [housr({ soldOut: 'YES' })] });
