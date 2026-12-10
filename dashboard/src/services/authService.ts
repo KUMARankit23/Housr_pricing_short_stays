@@ -1,90 +1,66 @@
 /**
- * Auth Service - Backend authentication integration
- * 
- * Features:
- * - Self-contained: no localStorage/sessionStorage used
- * - Session management: cookies handled by browser
- * - 401 handler: global redirect to sign-in on unauthorized
+ * Auth Service - sign in with an ID and password.
+ *
+ * - No localStorage/sessionStorage: the session is an HttpOnly cookie set by the API.
+ * - Every failure becomes an Error with a message that can be shown to the user as is.
  */
 
 import { apiFetch } from './api';
 
 export interface AuthUser {
-  phone: string;
+  user_id: string;
   created_at?: number;
-  role?: string;
 }
 
 export interface LoginResponse {
   ok: boolean;
-  challenge_id: string;
   message: string;
 }
 
-export interface VerifyResponse {
-  ok: boolean;
-  message: string;
+export const NETWORK_ERROR = "Can't reach the server. Check your internet connection and try again.";
+
+/** A user-facing message for a failed response: the API's own message, else one by status. */
+export async function errorMessage(response: Response, fallback: string): Promise<string> {
+  const body = await response.json().catch(() => null) as { error?: unknown; message?: unknown } | null;
+  const fromApi = [body?.error, body?.message].find(v => typeof v === 'string' && v.trim());
+  if (typeof fromApi === 'string' && response.status !== 503) return fromApi;
+  if (response.status === 429) return 'Too many attempts. Please wait 15 minutes and try again.';
+  if (response.status === 503) return 'The server is not set up yet. Ask the admin to check the backend settings.';
+  if (response.status >= 500) return 'The server had a problem. Please try again in a minute.';
+  return fallback;
 }
 
-export interface MeResponse {
-  phone: string;
-  created_at?: number;
-  role?: string;
+async function send(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await apiFetch(path, init);
+  } catch {
+    throw new Error(NETWORK_ERROR);
+  }
 }
 
 class AuthServiceImpl {
-  async login(phone: string, password: string): Promise<LoginResponse> {
-    const response = await apiFetch('/auth/login', {
+  async login(userId: string, password: string): Promise<LoginResponse> {
+    const response = await send('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ phone, password })
+      body: JSON.stringify({ user_id: userId, password })
     });
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.error || error.message || 'Login failed');
-    }
-
-    return response.json();
-  }
-
-  async verify(challenge_id: string, code: string): Promise<VerifyResponse> {
-    const response = await apiFetch('/auth/verify', {
-      method: 'POST',
-      body: JSON.stringify({ challenge_id, code })
-    });
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.error || error.message || 'Verification failed');
-    }
-
-    return response.json();
+    if (!response.ok) throw new Error(await errorMessage(response, 'Sign-in failed. Please try again.'));
+    return response.json().catch(() => ({ ok: true, message: 'Signed in' }));
   }
 
   async getMe(): Promise<AuthUser> {
-    const response = await apiFetch('/auth/me', {
-      method: 'GET'
-    });
-
-    if (response.status === 401) {
-      throw new Error('UNAUTHORIZED');
-    }
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.error || error.message || 'Failed to get user');
-    }
-
+    const response = await send('/auth/me', { method: 'GET' });
+    if (response.status === 401) throw new Error('UNAUTHORIZED');
+    if (!response.ok) throw new Error(await errorMessage(response, 'Failed to get user'));
     return response.json();
   }
 
   async logout(): Promise<void> {
-    const response = await apiFetch('/auth/logout', {
-      method: 'POST'
-    });
-
-    if (!response.ok) {
-      console.error('Logout failed:', response.status);
+    try {
+      const response = await apiFetch('/auth/logout', { method: 'POST' });
+      if (!response.ok) console.error('Logout failed:', response.status);
+    } catch {
+      console.error('Logout failed: network error');
     }
   }
 }

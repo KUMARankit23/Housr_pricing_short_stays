@@ -21,7 +21,6 @@ import { build } from 'vite';
 import { chromium } from 'playwright-core';
 import { createApp, loadConfig, SESSION_COOKIE } from '../../backend/app.js';
 import { hashPassword } from '../../backend/lib/password.js';
-import { generateTotpSecret, totpAt, currentCounter } from '../../backend/lib/totp.js';
 import * as fx from './fixtures.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -37,10 +36,9 @@ const DESKTOP = { width: 1366, height: 900 };
 const MOBILE = { width: 375, height: 812 };
 const TABLET = { width: 768, height: 1024 };
 
-const PHONE = '+919999900000';
-const PHONE_INPUT = '99999 00000';
+const USER_ID = 'housr-admin';
+const USER_ID_INPUT = ' Housr-Admin ';
 const PASSWORD = `e2e-${crypto.randomBytes(9).toString('base64url')}`;
-const TOTP_SECRET = generateTotpSecret();
 const TODAY = fx.todayIST();
 const HOUR = 3600_000;
 
@@ -197,19 +195,14 @@ async function readDownload(download, label) {
 // Page helpers
 // ---------------------------------------------------------------------------
 let BASE = '';
-const currentCode = () => totpAt(TOTP_SECRET, currentCounter(clock.now));
-const wrongCode = () => (currentCode() === '000000' ? '111111' : '000000');
 const headerTitle = page => page.locator('header h1');
 
 async function signIn(page, { goto = true } = {}) {
-  clock.advance(31_000); // a fresh TOTP step each time (the backend rejects replayed codes)
   if (goto) await page.goto(BASE);
-  await page.getByLabel('Phone Number').waitFor();
-  await page.getByLabel('Phone Number').fill(PHONE_INPUT);
-  await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await page.getByLabel('Authenticator Code').fill(currentCode());
-  await page.getByRole('button', { name: 'Verify' }).click();
+  await page.getByLabel('ID', { exact: true }).waitFor();
+  await page.getByLabel('ID', { exact: true }).fill(USER_ID_INPUT);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
   await headerTitle(page).waitFor();
   await settle(page);
 }
@@ -276,28 +269,30 @@ async function coreJourney({ page, appsScript, label, log }) {
     }
   });
 
-  // --- Sign in: wrong password, wrong code, success
+  // --- Sign in: empty fields, wrong password, wrong ID, success (one step, no authenticator code)
   await page.goto(BASE);
-  await page.getByLabel('Phone Number').fill(PHONE_INPUT);
-  await page.getByLabel('Password').fill('not-the-password');
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await waitText(page.getByRole('alert'), 'Phone number or password is incorrect.');
-  ok(!(await page.getByLabel('Authenticator Code').isVisible()), 'stays on step 1 after a wrong password');
+  const idInput = page.getByLabel('ID', { exact: true });
+  const passwordInput = page.getByLabel('Password', { exact: true });
+  await idInput.waitFor();
+  ok(await idInput.evaluate(el => el === document.activeElement), 'ID input is focused');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await waitText(page.getByRole('alert'), 'Enter your ID and password.');
+  log('empty fields rejected in the browser');
+  await idInput.fill(USER_ID_INPUT);
+  await passwordInput.fill('not-the-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await waitText(page.getByRole('alert'), 'ID or password is incorrect.');
+  eq(await passwordInput.inputValue(), '', 'wrong password is cleared');
   log('wrong password rejected');
-
-  clock.advance(31_000);
-  await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  const codeInput = page.getByLabel('Authenticator Code');
-  await codeInput.waitFor();
-  ok(await codeInput.evaluate(el => el === document.activeElement), 'code input is focused');
-  await codeInput.fill(wrongCode());
-  await page.getByRole('button', { name: 'Verify' }).click();
-  await waitText(page.getByRole('alert'), 'That code is not valid. Check your authenticator app.');
-  eq(await codeInput.inputValue(), '', 'wrong code is cleared');
-  log('wrong code rejected');
-  await codeInput.fill(currentCode());
-  await page.getByRole('button', { name: 'Verify' }).click();
+  await idInput.fill('someone-else');
+  await passwordInput.fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await waitText(page.getByRole('alert'), 'ID or password is incorrect.');
+  log('wrong ID rejected');
+  ok(!(await page.getByText(/authenticator/i).count()), 'no authenticator step anywhere');
+  await idInput.fill(USER_ID_INPUT);
+  await passwordInput.fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
   await waitFor(async () => (await headerTitle(page).textContent()) === 'Dashboard Overview', 'overview after sign-in');
   const cookies = await page.context().cookies();
   const session = cookies.find(c => c.name === SESSION_COOKIE);
@@ -447,7 +442,7 @@ async function coreJourney({ page, appsScript, label, log }) {
 
   // --- Logout
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await page.getByLabel('Phone Number').waitFor();
+  await page.getByLabel('ID', { exact: true }).waitFor();
   eq(await page.evaluate(() => fetch('/api/auth/me').then(r => r.status)), 401, 'session is gone after logout');
   log('signed out');
 
@@ -478,7 +473,7 @@ async function responsiveJourney({ page, log }, viewport) {
   };
 
   await page.goto(BASE);
-  await page.getByLabel('Phone Number').waitFor();
+  await page.getByLabel('ID', { exact: true }).waitFor();
   await measure('sign-in');
   await signIn(page, { goto: false });
 
@@ -540,7 +535,7 @@ async function sessionJourney({ page, context, log }) {
   const { hostname, port } = new URL(BASE);
   await context.addCookies([{ name: SESSION_COOKIE, value: 'v1.e30.forged-signature', domain: hostname, path: '/', httpOnly: true }]);
   await page.goto(BASE);
-  await page.getByLabel('Phone Number').waitFor();
+  await page.getByLabel('ID', { exact: true }).waitFor();
   ok(!(await context.cookies()).some(c => c.name === SESSION_COOKIE), 'forged cookie is cleared by the server');
   log(`forged cookie → sign-in (port ${port})`);
 
@@ -548,7 +543,7 @@ async function sessionJourney({ page, context, log }) {
   await signIn(page, { goto: false });
   clock.advance(8 * HOUR + 60_000);
   await goToPage(page, 'Settings', 'Settings & Configuration');
-  await page.getByLabel('Phone Number').waitFor();
+  await page.getByLabel('ID', { exact: true }).waitFor();
   log('idle 8 h → signed out on next request');
 
   // Activity keeps it alive past 8 h
@@ -575,7 +570,7 @@ async function sessionJourney({ page, context, log }) {
   }
   ok(lastOk >= 162 && lastOk < 168, `session lasted ${lastOk} h with activity (expected 162 h, cut at 168 h)`);
   await page.reload();
-  await page.getByLabel('Phone Number').waitFor();
+  await page.getByLabel('ID', { exact: true }).waitFor();
   log(`absolute 7-day limit (last good request at ${lastOk} h)`);
 }
 
@@ -615,7 +610,7 @@ async function accessibilityJourney({ page, consoleErrors, log }) {
   };
 
   await page.goto(BASE);
-  await page.getByLabel('Phone Number').waitFor();
+  await page.getByLabel('ID', { exact: true }).waitFor();
   await audit('Sign-in');
   await focusRing('Sign-in');
   await signIn(page, { goto: false });
@@ -700,10 +695,9 @@ async function main() {
     NODE_ENV: 'test',
     APPS_SCRIPT_URL: 'https://script.google.com/macros/s/e2e-fake-deployment/exec',
     APPS_SCRIPT_TOKEN: crypto.randomBytes(16).toString('hex'),
-    AUTH_PHONE: PHONE,
+    AUTH_USER_ID: USER_ID,
     AUTH_PASSWORD_HASH: await hashPassword(PASSWORD),
     AUTH_SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
-    AUTH_TOTP_SECRET: TOTP_SECRET,
     FRONTEND_ORIGINS: BASE
   });
   if (config.problems.length) throw new Error(`Backend config problems: ${config.problems.join(', ')}`);

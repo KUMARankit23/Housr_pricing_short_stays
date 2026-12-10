@@ -23,30 +23,28 @@ import fs from 'fs';
 import autocannon from 'autocannon';
 import { createToken } from '../../lib/tokens.js';
 import { hashPassword } from '../../lib/password.js';
-import { generateTotpSecret } from '../../lib/totp.js';
 
 const DURATION = Number(process.env.LOAD_DURATION || 10);
 const ROUNDS = Number(process.env.LOAD_ROUNDS || 3);
 const CONCURRENCY = (process.env.LOAD_CONCURRENCY || '100,500,1000').split(',').map(Number);
 const SCENARIOS = (process.env.LOAD_SCENARIOS || '1,2,3').split(',').map(Number);
 const SLA = { '/api/health': 200, '/api/pricing': 500 };
-const PHONE = '+919999900000';
+const USER_ID = 'load-test';
 const CHILD = fileURLToPath(new URL('./server-child.mjs', import.meta.url));
 
 const baseEnv = {
   NODE_ENV: 'test',
   APPS_SCRIPT_URL: 'https://script.google.com/macros/s/load-test-stub/exec',
   APPS_SCRIPT_TOKEN: crypto.randomBytes(24).toString('hex'),
-  AUTH_PHONE: PHONE,
+  AUTH_USER_ID: USER_ID,
   AUTH_PASSWORD_HASH: await hashPassword(crypto.randomBytes(12).toString('hex')),
   AUTH_SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
-  AUTH_TOTP_SECRET: generateTotpSecret(),
   FRONTEND_ORIGINS: ''
 };
 
 function sessionCookie() {
   const now = Math.floor(Date.now() / 1000);
-  const token = createToken(baseEnv.AUTH_SESSION_SECRET, 'session', { sub: PHONE, iat: now, seen: now, exp: now + 8 * 3600 });
+  const token = createToken(baseEnv.AUTH_SESSION_SECRET, 'session', { sub: USER_ID, iat: now, seen: now, exp: now + 8 * 3600 });
   return `housr_session=${token}`;
 }
 

@@ -18,7 +18,7 @@ No suite needs network access or real secrets: the Apps Script and the OTA pages
 ## What is covered
 
 ### Backend
-- **Sign-in:** RFC 6238 test vectors for TOTP, code replay, lockout, password hashing.
+- **Sign-in:** ID + password (ID ignores case and spaces), same message for wrong ID or password, lockout, password hashing, the old verify route is gone.
 - **Sessions:** signed session cookies, idle and absolute expiry.
 - **Access control:** every protected route returns 401 without a session; CSRF header and Origin checks; CORS.
 - **Abuse:** rate limits; injection, prototype-pollution, XSS and path-traversal attempts.
@@ -75,7 +75,6 @@ The live check is not part of CI: it opens real third-party sites. It never sign
   - Some client errors returned 500.
   - An Apps Script outage returned 500 instead of 502.
   - Impossible dates were accepted.
-  - TOTP negative-counter edge case.
   - Missing security headers.
 - **Apps Script:** duplicate reviews in one batch; spreadsheet formula injection.
 - **Extension:**

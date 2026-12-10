@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { apiFetch, apiUrl } from '../api';
-import { authService } from '../authService';
+import { authService, NETWORK_ERROR } from '../authService';
 import { sheetsApi } from '../sheetsApi';
 import { propertyService } from '../propertyService';
 import { pricingService } from '../pricingService';
@@ -30,33 +30,57 @@ describe('apiFetch', () => {
 });
 
 describe('authService', () => {
-  it('logs in and verifies with the challenge', async () => {
-    mockApi({
-      'POST /api/auth/login': { ok: true, challenge_id: 'c1', message: 'code' },
-      'POST /api/auth/verify': { ok: true, message: 'Signed in' }
-    });
-    expect((await authService.login('9999900000', 'pw')).challenge_id).toBe('c1');
-    await authService.verify('c1', '123456');
-    expect(callsTo('POST', '/api/auth/login')[0].body).toEqual({ phone: '9999900000', password: 'pw' });
-    expect(callsTo('POST', '/api/auth/verify')[0].body).toEqual({ challenge_id: 'c1', code: '123456' });
+  it('logs in with ID and password in one request', async () => {
+    mockApi({ 'POST /api/auth/login': { ok: true, message: 'Signed in' } });
+    expect(await authService.login('housr-admin', 'pw')).toEqual({ ok: true, message: 'Signed in' });
+    expect(callsTo('POST', '/api/auth/login')[0].body).toEqual({ user_id: 'housr-admin', password: 'pw' });
+    expect(callsTo('POST', '/api/auth/verify')).toHaveLength(0);
   });
 
-  it('surfaces server error messages and falls back when the body is not JSON', async () => {
-    mockApi({
-      'POST /api/auth/login': { status: 401, body: { error: 'Phone number or password is incorrect.' } },
-      'POST /api/auth/verify': () => new Response('<html>', { status: 500 })
-    });
-    await expect(authService.login('a', 'b')).rejects.toThrow('Phone number or password is incorrect.');
-    await expect(authService.verify('c', '1')).rejects.toThrow('Verification failed');
+  it('a 200 login with a non-JSON body still counts as signed in', async () => {
+    mockApi({ 'POST /api/auth/login': () => new Response('OK', { status: 200 }) });
+    await expect(authService.login('a', 'b')).resolves.toEqual({ ok: true, message: 'Signed in' });
+  });
+
+  it('turns every failure into a readable message', async () => {
+    const cases: Array<[() => Response, string]> = [
+      [() => json(401, { error: 'ID or password is incorrect.' }), 'ID or password is incorrect.'],
+      [() => json(400, { message: 'Only a message field' }), 'Only a message field'],
+      [() => json(429, {}), 'Too many attempts. Please wait 15 minutes and try again.'],
+      [() => json(503, { error: 'Service is not configured yet.' }), 'The server is not set up yet. Ask the admin to check the backend settings.'],
+      [() => new Response('<html>', { status: 500 }), 'The server had a problem. Please try again in a minute.'],
+      [() => new Response('<html>', { status: 504 }), 'The server had a problem. Please try again in a minute.'],
+      [() => json(400, { error: '   ' }), 'Sign-in failed. Please try again.'],
+      [() => json(400, { error: 42 }), 'Sign-in failed. Please try again.']
+    ];
+    for (const [respond, message] of cases) {
+      mockApi({ 'POST /api/auth/login': respond });
+      await expect(authService.login('a', 'b')).rejects.toThrow(message);
+    }
+  });
+
+  it('network failure → a clear offline message (login and /me)', async () => {
+    mockApi({ 'POST /api/auth/login': () => { throw new TypeError('Failed to fetch'); }, 'GET /api/auth/me': () => { throw new TypeError('Failed to fetch'); } });
+    await expect(authService.login('a', 'b')).rejects.toThrow(NETWORK_ERROR);
+    await expect(authService.getMe()).rejects.toThrow(NETWORK_ERROR);
   });
 
   it('maps 401 on /me to UNAUTHORIZED and other errors to their message', async () => {
     mockApi({ 'GET /api/auth/me': { status: 401, body: { error: 'Unauthorized' } } });
     await expect(authService.getMe()).rejects.toThrow('UNAUTHORIZED');
     mockApi({ 'GET /api/auth/me': { status: 503, body: { error: 'Service is not configured yet.' } } });
-    await expect(authService.getMe()).rejects.toThrow('Service is not configured yet.');
-    mockApi({ 'GET /api/auth/me': { phone: '+91', created_at: 5 } });
-    await expect(authService.getMe()).resolves.toEqual({ phone: '+91', created_at: 5 });
+    await expect(authService.getMe()).rejects.toThrow('The server is not set up yet. Ask the admin to check the backend settings.');
+    mockApi({ 'GET /api/auth/me': { status: 502, body: { error: 'Could not reach the data source.' } } });
+    await expect(authService.getMe()).rejects.toThrow('Could not reach the data source.');
+    mockApi({ 'GET /api/auth/me': { user_id: 'housr-admin', created_at: 5 } });
+    await expect(authService.getMe()).resolves.toEqual({ user_id: 'housr-admin', created_at: 5 });
+  });
+
+  it('logout never throws, even offline', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockApi({ 'POST /api/auth/logout': () => { throw new TypeError('Failed to fetch'); } });
+    await expect(authService.logout()).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalled();
   });
 
   it('logs out and reports failures without throwing', async () => {

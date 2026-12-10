@@ -8,10 +8,11 @@ import crypto from 'crypto';
 import http from 'http';
 import { createApp, loadConfig, SESSION_COOKIE, CSRF_HEADER, CSRF_HEADER_VALUE } from '../app.js';
 import { hashPassword } from '../lib/password.js';
-import { generateTotpSecret, totpAt, currentCounter } from '../lib/totp.js';
 
 export { SESSION_COOKIE, CSRF_HEADER, CSRF_HEADER_VALUE };
 
+export const USER_ID = 'housr-admin';
+/** Older deployments used a phone number as the ID (AUTH_PHONE). */
 export const PHONE = '+919999900000';
 export const PASSWORD = 'correct horse battery staple';
 export const ORIGIN = 'https://dashboard.example.com';
@@ -30,10 +31,9 @@ export async function makeEnv(overrides = {}) {
     NODE_ENV: 'test',
     APPS_SCRIPT_URL,
     APPS_SCRIPT_TOKEN: `tok${crypto.randomBytes(16).toString('hex')}`,
-    AUTH_PHONE: PHONE,
+    AUTH_USER_ID: USER_ID,
     AUTH_PASSWORD_HASH: await passwordHash(),
     AUTH_SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
-    AUTH_TOTP_SECRET: generateTotpSecret(),
     FRONTEND_ORIGINS: ORIGIN,
     ...overrides
   };
@@ -151,23 +151,13 @@ export async function startApp({ env, envOverrides, upstream = defaultUpstream, 
     app,
     request: (path, opts) => request(url, path, opts),
     raw: (opts) => rawRequest(url, opts),
-    code: (offset = 0) => totpAt(finalEnv.AUTH_TOTP_SECRET, currentCounter(clock.now) + offset),
-    async login(phone = PHONE, password = PASSWORD) {
-      const response = await ctx.request('/api/auth/login', { method: 'POST', body: { phone, password } });
-      return response;
-    },
-    async challenge() {
-      const response = await ctx.login();
-      assert.equal(response.status, 200);
-      return (await response.json()).challenge_id;
+    login(userId = USER_ID, password = PASSWORD) {
+      return ctx.request('/api/auth/login', { method: 'POST', body: { user_id: userId, password } });
     },
     async signIn() {
-      // Each sign-in needs a fresh TOTP step (codes cannot be replayed).
-      clock.now += 30_000;
-      const challengeId = await ctx.challenge();
-      const verify = await ctx.request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: ctx.code() } });
-      assert.equal(verify.status, 200, 'verify succeeds');
-      const cookie = sessionCookieFrom(verify);
+      const response = await ctx.login();
+      assert.equal(response.status, 200, 'login succeeds');
+      const cookie = sessionCookieFrom(response);
       assert.ok(cookie, 'session cookie is set');
       return cookie;
     },

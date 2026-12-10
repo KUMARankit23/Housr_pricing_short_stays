@@ -2,7 +2,7 @@
  * Housr Pricing Dashboard API
  *
  * Express app that sits between the dashboard and Google Apps Script.
- * - Login: phone + password, then a 6-digit code from an authenticator app (TOTP)
+ * - Login: user ID + password (no second step)
  * - Sessions: signed HttpOnly cookie (no database, works on Vercel serverless)
  * - Deny by default: every /api route needs a session except the small allowlist below
  * - The Apps Script token never leaves the server
@@ -11,15 +11,13 @@
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import crypto from 'crypto';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { createAppsScriptClient } from './lib/appsScript.js';
 import { createReadCache } from './lib/readCache.js';
 import { createToken, readToken } from './lib/tokens.js';
-import { verifyTotp, isValidTotpSecret } from './lib/totp.js';
 import {
   constantTimeCompare,
-  normalizePhone,
+  normalizeLoginId,
   verifyPassword,
   isValidPasswordHash
 } from './lib/password.js';
@@ -45,8 +43,7 @@ export const CSRF_HEADER_VALUE = 'housr-dashboard';
 const SESSION_IDLE_SECONDS = 8 * 60 * 60;
 const SESSION_ABSOLUTE_SECONDS = 7 * 24 * 60 * 60;
 const SESSION_REFRESH_AFTER_SECONDS = 5 * 60;
-const CHALLENGE_TTL_SECONDS = 5 * 60;
-const CHALLENGE_MAX_ATTEMPTS = 5;
+const MAX_LOGIN_ID_LENGTH = 100;
 
 /**
  * Read and check configuration from environment variables.
@@ -59,10 +56,10 @@ export function loadConfig(env = process.env) {
     isProduction: nodeEnv === 'production',
     appsScriptUrl: (env.APPS_SCRIPT_URL || '').trim(),
     appsScriptToken: (env.APPS_SCRIPT_TOKEN || '').trim(),
-    authPhone: env.AUTH_PHONE ? normalizePhone(env.AUTH_PHONE) : '',
+    // AUTH_USER_ID is the sign-in ID (a username, email or phone). AUTH_PHONE is the older name.
+    authUserId: normalizeLoginId(env.AUTH_USER_ID || env.AUTH_PHONE || ''),
     authPasswordHash: (env.AUTH_PASSWORD_HASH || '').trim(),
     sessionSecret: (env.AUTH_SESSION_SECRET || '').trim(),
-    totpSecret: (env.AUTH_TOTP_SECRET || '').replace(/\s/g, '').toUpperCase(),
     frontendOrigins: (env.FRONTEND_ORIGINS || (nodeEnv === 'production' ? '' : 'http://localhost:5177'))
       .split(',')
       .map(origin => origin.trim().replace(/\/+$/, ''))
@@ -75,10 +72,9 @@ export function loadConfig(env = process.env) {
 
   if (!/^https:\/\/script\.google\.com\//.test(config.appsScriptUrl)) config.problems.push('APPS_SCRIPT_URL');
   if (config.appsScriptToken.length < 16) config.problems.push('APPS_SCRIPT_TOKEN');
-  if (!/^\+\d{8,15}$/.test(config.authPhone)) config.problems.push('AUTH_PHONE');
+  if (!config.authUserId || config.authUserId.length > MAX_LOGIN_ID_LENGTH) config.problems.push('AUTH_USER_ID');
   if (!isValidPasswordHash(config.authPasswordHash)) config.problems.push('AUTH_PASSWORD_HASH');
   if (!/^[a-f0-9]{64,}$/i.test(config.sessionSecret)) config.problems.push('AUTH_SESSION_SECRET');
-  if (!isValidTotpSecret(config.totpSecret)) config.problems.push('AUTH_TOTP_SECRET');
 
   return config;
 }
@@ -125,11 +121,6 @@ export function createApp(config, {
     }
   }
   const keyGenerator = (req) => clientIp(req, config.trustVercelHeaders);
-
-  // Best-effort, per-instance memory. Serverless instances do not share it, so the
-  // signed challenge expiry and the rate limiter are the main protections.
-  const challengeAttempts = new Map();
-  const lastTotpCounterByPhone = new Map();
 
   app.disable('x-powered-by');
   app.set('trust proxy', config.isProduction ? 1 : 'loopback');
@@ -228,10 +219,10 @@ export function createApp(config, {
     };
   }
 
-  function issueSession(res, phone, issuedAt) {
+  function issueSession(res, userId, issuedAt) {
     const seen = nowSeconds();
     const exp = Math.min(issuedAt + SESSION_ABSOLUTE_SECONDS, seen + SESSION_IDLE_SECONDS);
-    const token = createToken(config.sessionSecret, 'session', { sub: phone, iat: issuedAt, seen, exp });
+    const token = createToken(config.sessionSecret, 'session', { sub: userId, iat: issuedAt, seen, exp });
     res.cookie(SESSION_COOKIE, token, cookieOptions(exp - seen));
   }
 
@@ -241,7 +232,6 @@ export function createApp(config, {
 
   const publicRoutes = new Set([
     'POST /api/auth/login',
-    'POST /api/auth/verify',
     'POST /api/auth/logout'
   ]);
 
@@ -249,7 +239,7 @@ export function createApp(config, {
     if (publicRoutes.has(`${req.method} ${req.baseUrl}${req.path}`)) return next();
 
     const session = readToken(config.sessionSecret, 'session', req.cookies?.[SESSION_COOKIE], nowSeconds());
-    if (!session || !constantTimeCompare(session.sub, config.authPhone)) {
+    if (!session || !constantTimeCompare(session.sub, config.authUserId)) {
       if (req.cookies?.[SESSION_COOKIE]) clearSession(res);
       return res.status(401).json({ error: 'Unauthorized', message: 'Please sign in.' });
     }
@@ -277,65 +267,31 @@ export function createApp(config, {
 
   app.post('/api/auth/login', authLimiter, async (req, res, next) => {
     try {
-      const { phone, password } = req.body ?? {};
-      if (typeof phone !== 'string' || typeof password !== 'string' || !phone || !password || password.length > 256) {
-        return res.status(400).json({ error: 'Enter your phone number and password.' });
+      const body = req.body ?? {};
+      // `phone` is accepted as the older name of the ID field.
+      const userId = body.user_id ?? body.phone;
+      const { password } = body;
+      if (typeof userId !== 'string' || typeof password !== 'string' || !userId.trim() || !password
+        || userId.length > MAX_LOGIN_ID_LENGTH || password.length > 256) {
+        return res.status(400).json({ error: 'Enter your ID and password.' });
       }
 
-      const normalizedPhone = normalizePhone(phone);
+      const normalizedId = normalizeLoginId(userId);
       const passwordValid = await verifyPassword(password, config.authPasswordHash);
-      const phoneValid = constantTimeCompare(normalizedPhone, config.authPhone);
-      if (!passwordValid || !phoneValid) {
-        return res.status(401).json({ error: 'Phone number or password is incorrect.' });
+      const idValid = constantTimeCompare(normalizedId, config.authUserId);
+      if (!passwordValid || !idValid) {
+        return res.status(401).json({ error: 'ID or password is incorrect.' });
       }
 
-      const challengeId = createToken(config.sessionSecret, 'challenge', {
-        sub: normalizedPhone,
-        jti: crypto.randomBytes(12).toString('base64url'),
-        exp: nowSeconds() + CHALLENGE_TTL_SECONDS
-      });
-
-      return res.json({
-        ok: true,
-        challenge_id: challengeId,
-        method: 'totp',
-        message: 'Enter the 6-digit code from your authenticator app.'
-      });
+      issueSession(res, config.authUserId, nowSeconds());
+      return res.json({ ok: true, message: 'Signed in' });
     } catch (err) {
       return next(err);
     }
   });
 
-  app.post('/api/auth/verify', authLimiter, (req, res) => {
-    const { challenge_id: challengeId, code } = req.body ?? {};
-    const challenge = readToken(config.sessionSecret, 'challenge', challengeId, nowSeconds());
-    if (!challenge) {
-      return res.status(401).json({ error: 'Your sign-in expired. Please start again.' });
-    }
-
-    const attempts = (challengeAttempts.get(challenge.jti) || 0) + 1;
-    challengeAttempts.set(challenge.jti, attempts);
-    if (challengeAttempts.size > 1000) {
-      challengeAttempts.delete(challengeAttempts.keys().next().value);
-    }
-    if (attempts > CHALLENGE_MAX_ATTEMPTS) {
-      return res.status(401).json({ error: 'Too many incorrect codes. Please start again.' });
-    }
-
-    const counter = verifyTotp(config.totpSecret, typeof code === 'string' ? code.trim() : '', now());
-    const lastCounter = lastTotpCounterByPhone.get(challenge.sub) ?? -1;
-    if (counter === null || counter <= lastCounter) {
-      return res.status(401).json({ error: 'That code is not valid. Check your authenticator app.' });
-    }
-
-    lastTotpCounterByPhone.set(challenge.sub, counter);
-    challengeAttempts.delete(challenge.jti);
-    issueSession(res, challenge.sub, nowSeconds());
-    return res.json({ ok: true, message: 'Signed in' });
-  });
-
   app.get('/api/auth/me', (req, res) => {
-    res.json({ phone: req.session.sub, created_at: req.session.iat });
+    res.json({ user_id: req.session.sub, created_at: req.session.iat });
   });
 
   app.post('/api/auth/logout', (req, res) => {

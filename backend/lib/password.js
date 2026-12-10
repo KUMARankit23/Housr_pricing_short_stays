@@ -28,6 +28,17 @@ export function normalizePhone(phone) {
   return normalized;
 }
 
+/**
+ * Normalize a sign-in ID for comparison. Something that looks like a phone number is
+ * normalized as one (so "99999 00000" and "+919999900000" match); anything else is
+ * trimmed and lower-cased (so "Admin" and "admin" match).
+ */
+export function normalizeLoginId(value) {
+  const text = String(value ?? '').trim();
+  if (/^\+?[\d\s\-()]{8,}$/.test(text)) return normalizePhone(text);
+  return text.toLowerCase();
+}
+
 export async function hashPassword(password) {
   const salt = crypto.randomBytes(16);
   const N = 16384;

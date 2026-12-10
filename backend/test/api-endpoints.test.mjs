@@ -7,13 +7,12 @@ import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   startApp, sessionCookieFrom, assertJsonError, jsonResponse, delayed,
-  PHONE, PASSWORD, ORIGIN, EVIL_ORIGIN, SESSION_COOKIE, CSRF_HEADER
+  USER_ID, PHONE, PASSWORD, ORIGIN, EVIL_ORIGIN, SESSION_COOKIE, CSRF_HEADER
 } from './helpers.mjs';
 
 const ROUTES = [
   ['GET', '/api/health'],
   ['POST', '/api/auth/login'],
-  ['POST', '/api/auth/verify'],
   ['POST', '/api/auth/logout'],
   ['GET', '/api/auth/me'],
   ['GET', '/api/properties'],
@@ -344,7 +343,7 @@ describe('rate limiting', () => {
     const local = await startApp({ authAttemptLimit: 3 });
     try {
       for (let i = 0; i < 5; i += 1) assert.equal((await local.login()).status, 200, 'success does not consume');
-      for (let i = 0; i < 3; i += 1) assert.equal((await local.login(PHONE, 'wrong')).status, 401);
+      for (let i = 0; i < 3; i += 1) assert.equal((await local.login(USER_ID, 'wrong')).status, 401);
       const limited = await local.login();
       const body = await assertJsonError(limited, 429);
       assert.match(body.error, /Too many attempts/);
@@ -355,13 +354,12 @@ describe('rate limiting', () => {
     }
   });
 
-  test('verify shares the auth limiter with login', async () => {
+  test('a wrong ID counts toward the login limiter like a wrong password', async () => {
     const local = await startApp({ authAttemptLimit: 2 });
     try {
-      const challengeId = await local.challenge();
-      await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: '000000' } });
-      await local.login(PHONE, 'wrong');
-      await assertJsonError(await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: local.code() } }), 429);
+      await assertJsonError(await local.login('someone-else'), 401);
+      await assertJsonError(await local.login(USER_ID, 'wrong'), 401);
+      await assertJsonError(await local.login(), 429);
     } finally {
       await local.close();
     }
@@ -392,9 +390,8 @@ describe('sessions', () => {
   test('cookie attributes: HttpOnly, SameSite=Lax, Path=/, Max-Age 8h, not Secure outside production', async () => {
     const local = await startApp();
     try {
-      const challengeId = await local.challenge();
-      const verify = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: local.code() } });
-      const header = verify.headers.getSetCookie().find(v => v.startsWith(`${SESSION_COOKIE}=`));
+      const login = await local.login();
+      const header = login.headers.getSetCookie().find(v => v.startsWith(`${SESSION_COOKIE}=`));
       assert.match(header, /HttpOnly/);
       assert.match(header, /SameSite=Lax/);
       assert.match(header, /Path=\//);
@@ -408,9 +405,8 @@ describe('sessions', () => {
   test('production cookies are Secure', async () => {
     const local = await startApp({ envOverrides: { NODE_ENV: 'production' } });
     try {
-      const challengeId = await local.challenge();
-      const verify = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: local.code() } });
-      assert.match(verify.headers.getSetCookie().join(';'), /Secure/);
+      const login = await local.login();
+      assert.match(login.headers.getSetCookie().join(';'), /Secure/);
     } finally {
       await local.close();
     }
@@ -469,87 +465,75 @@ describe('sessions', () => {
     }
   });
 
-  test('/me returns phone and created_at only', async () => {
+  test('/me returns user_id and created_at only', async () => {
     const body = await (await ctx.request('/api/auth/me', { cookie })).json();
-    assert.deepEqual(Object.keys(body).sort(), ['created_at', 'phone']);
-    assert.equal(body.phone, PHONE);
+    assert.deepEqual(Object.keys(body).sort(), ['created_at', 'user_id']);
+    assert.equal(body.user_id, USER_ID);
   });
 });
 
-describe('login / verify / logout', () => {
+describe('login / logout', () => {
   const badLogins = [
-    undefined, {}, { phone: PHONE }, { password: PASSWORD }, { phone: '', password: PASSWORD }, { phone: PHONE, password: '' },
-    { phone: 9999900000, password: PASSWORD }, { phone: PHONE, password: 123 }, { phone: [PHONE], password: PASSWORD },
-    { phone: PHONE, password: 'x'.repeat(257) }, []
+    undefined, {}, { user_id: USER_ID }, { password: PASSWORD }, { user_id: '', password: PASSWORD }, { user_id: '   ', password: PASSWORD },
+    { user_id: USER_ID, password: '' }, { user_id: 12345678, password: PASSWORD }, { user_id: USER_ID, password: 123 },
+    { user_id: [USER_ID], password: PASSWORD }, { user_id: { $gt: '' }, password: PASSWORD },
+    { user_id: USER_ID, password: 'x'.repeat(257) }, { user_id: 'x'.repeat(101), password: PASSWORD }, []
   ];
   for (const body of badLogins) {
     test(`login ${JSON.stringify(body)?.slice(0, 50)} → 400`, async () => {
       const response = await ctx.request('/api/auth/login', { method: 'POST', body });
       const json = await assertJsonError(response, 400);
-      assert.equal(json.error, 'Enter your phone number and password.');
+      assert.equal(json.error, 'Enter your ID and password.');
+      assert.equal(sessionCookieFrom(response), null);
     });
   }
 
   test('login with a 256-character password is checked (401), 257 is rejected early (400)', async () => {
-    await assertJsonError(await ctx.login(PHONE, 'x'.repeat(256)), 401);
-    await assertJsonError(await ctx.login(PHONE, 'x'.repeat(257)), 400);
+    await assertJsonError(await ctx.login(USER_ID, 'x'.repeat(256)), 401);
+    await assertJsonError(await ctx.login(USER_ID, 'x'.repeat(257)), 400);
   });
 
-  test('login accepts local formatting of the phone number', async () => {
-    for (const phone of ['9999900000', '919999900000', '+91 99999 00000', '99999-00000']) {
-      assert.equal((await ctx.login(phone)).status, 200, phone);
-    }
+  test('wrong ID and wrong password get the same 401 message and no cookie', async () => {
+    const wrongPassword = await ctx.login(USER_ID, 'nope');
+    const wrongId = await ctx.login('not-the-admin');
+    const a = await assertJsonError(wrongPassword, 401);
+    const b = await assertJsonError(wrongId, 401);
+    assert.equal(a.error, 'ID or password is incorrect.');
+    assert.equal(a.error, b.error);
+    assert.equal(sessionCookieFrom(wrongPassword), null);
+    assert.equal(sessionCookieFrom(wrongId), null);
   });
 
-  test('login success body shape', async () => {
-    const body = await (await ctx.login()).json();
-    assert.deepEqual(Object.keys(body).sort(), ['challenge_id', 'message', 'method', 'ok']);
-    assert.equal(body.method, 'totp');
-    assert.match(body.challenge_id, /^v1\./);
+  test('the ID ignores case and surrounding spaces; the password does not', async () => {
+    assert.equal((await ctx.login(' HOUSR-Admin ')).status, 200);
+    assert.equal((await ctx.login(USER_ID, PASSWORD.toUpperCase())).status, 401);
+    assert.equal((await ctx.login(USER_ID, ` ${PASSWORD}`)).status, 401);
   });
 
-  test('verify with missing / garbage input → 401 {error}, no cookie', async () => {
-    for (const body of [undefined, {}, { challenge_id: 'x', code: '123456' }, { challenge_id: 5, code: 5 }, { challenge_id: { a: 1 } }]) {
-      const response = await ctx.request('/api/auth/verify', { method: 'POST', body });
-      await assertJsonError(response, 401);
-      assert.equal(sessionCookieFrom(response), null);
-    }
-  });
-
-  test('verify with a non-string code → 401 (counts as an attempt)', async () => {
-    const challengeId = await ctx.challenge();
-    for (const code of [123456, null, ['123456'], { $gt: '' }]) {
-      await assertJsonError(await ctx.request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code } }), 401);
-    }
-  });
-
-  test('verify accepts a code with surrounding whitespace', async () => {
-    const local = await startApp();
+  test('older setups: AUTH_PHONE still works as the ID, with local phone formatting and the old "phone" field', async () => {
+    const local = await startApp({ envOverrides: { AUTH_USER_ID: undefined, AUTH_PHONE: PHONE } });
     try {
-      const challengeId = await local.challenge();
-      local.clock.now += 30_000;
-      const response = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: ` ${local.code()} ` } });
-      assert.equal(response.status, 200);
-    } finally {
-      await local.close();
-    }
-  });
-
-  test('verify accepts the previous step (clock drift) but not two steps back', async () => {
-    const local = await startApp();
-    try {
-      local.clock.now += 60_000;
-      let challengeId = await local.challenge();
-      assert.equal((await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: local.code(-1) } })).status, 200);
-      local.clock.now += 120_000;
-      challengeId = await local.challenge();
-      const old = local.code(-2);
-      if (![local.code(-1), local.code(0), local.code(1)].includes(old)) {
-        assert.equal((await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: old } })).status, 401);
+      for (const id of ['9999900000', '919999900000', '+91 99999 00000', '99999-00000']) {
+        assert.equal((await local.login(id)).status, 200, id);
       }
+      const legacy = await local.request('/api/auth/login', { method: 'POST', body: { phone: PHONE, password: PASSWORD } });
+      assert.equal(legacy.status, 200);
+      const me = await (await local.request('/api/auth/me', { cookie: sessionCookieFrom(legacy) })).json();
+      assert.equal(me.user_id, PHONE);
     } finally {
       await local.close();
     }
+  });
+
+  test('login success: body shape and a session cookie in one step', async () => {
+    const response = await ctx.login();
+    assert.deepEqual(await response.json(), { ok: true, message: 'Signed in' });
+    assert.ok(sessionCookieFrom(response));
+  });
+
+  test('the old two-step /api/auth/verify route is gone (401 signed out, 404 signed in)', async () => {
+    await assertJsonError(await ctx.request('/api/auth/verify', { method: 'POST', body: { challenge_id: 'x', code: '123456' } }), 401);
+    await assertJsonError(await ctx.request('/api/auth/verify', { method: 'POST', cookie, body: {} }), 404);
   });
 
   test('logout: works without a session, clears the cookie, needs the CSRF header', async () => {
@@ -560,18 +544,14 @@ describe('login / verify / logout', () => {
     await assertJsonError(await ctx.request('/api/auth/logout', { method: 'POST', csrf: false }), 403);
   });
 
-  test('full journey: login → verify → me → data → write → logout → 401 without cookie', async () => {
+  test('full journey: login → me → data → write → logout → 401 without cookie', async () => {
     const local = await startApp();
     try {
-      local.clock.now += 30_000;
-      const login = await local.login(' +91 99999 00000 ');
+      const login = await local.login(' Housr-Admin ');
       assert.equal(login.status, 200);
-      const { challenge_id: challengeId } = await login.json();
-      const verify = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: local.code() } });
-      assert.equal(verify.status, 200);
-      assert.deepEqual(await verify.json(), { ok: true, message: 'Signed in' });
-      const c = sessionCookieFrom(verify);
-      assert.equal((await (await local.request('/api/auth/me', { cookie: c })).json()).phone, PHONE);
+      assert.deepEqual(await login.json(), { ok: true, message: 'Signed in' });
+      const c = sessionCookieFrom(login);
+      assert.equal((await (await local.request('/api/auth/me', { cookie: c })).json()).user_id, USER_ID);
       assert.equal((await local.request('/api/pricing?site=housr', { cookie: c })).status, 200);
       assert.equal((await local.request('/api/properties', { method: 'POST', cookie: c, body: { property_name: 'A', city: 'B' } })).status, 201);
       const logout = await local.request('/api/auth/logout', { method: 'POST', cookie: c });
@@ -587,7 +567,7 @@ describe('login / verify / logout', () => {
 describe('misconfiguration → 503 everywhere except health (which reports 503 itself)', () => {
   let broken;
   before(async () => {
-    broken = await startApp({ env: { NODE_ENV: 'test', AUTH_PHONE: PHONE } });
+    broken = await startApp({ env: { NODE_ENV: 'test', AUTH_USER_ID: USER_ID } });
   });
   after(() => broken.close());
 
@@ -601,7 +581,7 @@ describe('misconfiguration → 503 everywhere except health (which reports 503 i
       } else {
         assert.equal(body.error, 'Service is not configured yet.');
       }
-      assert.doesNotMatch(JSON.stringify(body), /APPS_SCRIPT|AUTH_|SESSION|TOTP/);
+      assert.doesNotMatch(JSON.stringify(body), /APPS_SCRIPT|AUTH_|SESSION/);
     });
   }
 

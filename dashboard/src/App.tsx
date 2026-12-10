@@ -25,7 +25,7 @@ function readPageId(): PageId {
 }
 
 const App: FC = () => {
-  const { state: authState, user, error: authError, checkSession } = useAuth()
+  const { state: authState, error: authError, checkSession } = useAuth()
   const [currentPage, setCurrentPage] = useState<PageId>(readPageId)
   const back = useNavHistory()
 
@@ -142,7 +142,7 @@ const App: FC = () => {
           back={back}
           onJump={handlePageChange}
           onRefresh={handleRefresh}
-          userRole={user?.role || 'user'}
+          userRole="user"
           onSignOut={handleSignOut}
         />
         <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">

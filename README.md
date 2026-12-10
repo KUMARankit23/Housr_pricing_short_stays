@@ -13,7 +13,7 @@ Browser ──/api──► Dashboard (Vercel) ──rewrite──► Backend (V
 | Folder | What it is |
 | --- | --- |
 | [`dashboard/`](dashboard) | React + TypeScript + Vite app. Shows tonight's prices, history, ratings and reviews, property links and CSV exports. |
-| [`backend/`](backend) | Express API. Handles sign-in (password + authenticator code) and proxies to Apps Script. The Apps Script token never reaches the browser. |
+| [`backend/`](backend) | Express API. Handles sign-in (ID + password) and proxies to Apps Script. The Apps Script token never reaches the browser. |
 | [`extension/`](extension) | Chrome extension (Manifest V3). Auto-captures prices and reviews daily, in the 10 AM–1 PM and 1–4 PM IST windows. The 1 PM run has priority. |
 | [`apps_script/`](apps_script) | `Code.gs`, the Google Apps Script web app that reads and writes the spreadsheet. |
 | [`docs/`](docs) | [Deployment](docs/DEPLOYMENT.md) and [testing](docs/TESTING.md) guides. |
@@ -27,7 +27,7 @@ Needs Node.js 20.19 or newer.
 cd backend
 npm install
 cp .env.example .env      # fill in APPS_SCRIPT_URL and APPS_SCRIPT_TOKEN
-npm run auth:setup        # choose phone, password, and add the authenticator key
+npm run auth:setup        # choose the login ID and password
 npm run dev               # http://localhost:3001
 
 # 2. Dashboard (second terminal)
