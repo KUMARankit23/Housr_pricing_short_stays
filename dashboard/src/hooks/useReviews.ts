@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePropertyFilter } from './propertyFilterContext';
-import { apiGetShared } from '../services/api';
+import { apiGetShared, readPersisted } from '../services/api';
 import type { GuestReview, ReviewSnapshot } from '../types/review';
 
 const REFRESH_MS = 5 * 60_000;
@@ -34,18 +34,21 @@ function toSnapshot(value: unknown): ReviewSnapshot | null {
 }
 
 /** Latest MakeMyTrip / Goibibo rating snapshot per property (refreshed every 5 minutes). */
+const parseSnapshots = (json: unknown) => (Array.isArray(json) ? json.map(toSnapshot).filter((x): x is ReviewSnapshot => x !== null) : []);
+
 export function useReviews() {
   const filter = usePropertyFilter();
-  const [data, setData] = useState<ReviewSnapshot[]>([]);
+  // Starts from the copy saved in this browser (instant), then loads fresh data.
+  const [data, setData] = useState<ReviewSnapshot[]>(() => parseSnapshots(readPersisted('/reviews')?.json));
   const [error, setError] = useState<string | null>(null);
 
   /** `fresh`: a Reload skips the few-seconds shared answer. */
   const load = useCallback(async (fresh = false) => {
     try {
-      const response = await apiGetShared('/reviews', { fresh });
+      const response = await apiGetShared('/reviews', { fresh, persist: true });
       if (!response.ok) throw new Error(`Reviews unavailable (${response.status})`);
       const json: unknown = await response.json();
-      setData(Array.isArray(json) ? json.map(toSnapshot).filter((x): x is ReviewSnapshot => x !== null) : []);
+      setData(parseSnapshots(json));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Reviews unavailable');

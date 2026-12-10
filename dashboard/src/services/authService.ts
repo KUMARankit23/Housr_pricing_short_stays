@@ -5,7 +5,7 @@
  * - Every failure becomes an Error with a message that can be shown to the user as is.
  */
 
-import { apiFetch } from './api';
+import { apiFetch, clearPersisted } from './api';
 
 export interface AuthUser {
   user_id: string;
@@ -56,6 +56,8 @@ class AuthServiceImpl {
   }
 
   async logout(): Promise<void> {
+    // Saved page data belongs to this session: remove it before anything else.
+    clearPersisted();
     try {
       const response = await apiFetch('/auth/logout', { method: 'POST' });
       if (!response.ok) console.error('Logout failed:', response.status);

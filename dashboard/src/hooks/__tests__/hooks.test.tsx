@@ -6,6 +6,9 @@ import { useReviewHistory } from '../useReviewHistory';
 import { useTheme } from '../useTheme';
 import { callsTo, mockApi } from '../../test/api';
 import { pricingRows, propertyRows, ratingHistory, reviewLog, reviewSnapshots } from '../../test/fixtures';
+import { clearPersisted, clearSharedGets, readPersisted } from '../../services/api';
+import { clearPricingCache } from '../../services/sheetsApi';
+import { authService } from '../../services/authService';
 
 let clock = Date.UTC(2026, 11, 20);
 /** Each test gets a fresh time so the 5-second shared pricing request never leaks between tests. */
@@ -38,6 +41,7 @@ describe('usePricingRecords', () => {
     const live = renderHook(() => usePricingRecords());
     await waitFor(() => expect(live.result.current.dataState).toBe('LIVE'));
     live.unmount();
+    clearPersisted(); // a new browser: nothing saved yet
 
     freshDate();
     mockApi({ 'GET /api/pricing': [] });
@@ -45,6 +49,7 @@ describe('usePricingRecords', () => {
     await waitFor(() => expect(empty.result.current.loading).toBe(false));
     expect(empty.result.current.dataState).toBe('UNAVAILABLE');
     empty.unmount();
+    clearPersisted();
 
     freshDate();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -147,5 +152,49 @@ describe('useTheme', () => {
     act(() => result.current.setPreference('dark'));
     expect(result.current.theme).toBe('dark');
     expect(warn).toHaveBeenCalled();
+  });
+});
+
+
+describe('instant start from data saved in the browser', () => {
+  it('a second visit shows the last good data at once (no loading state), then refreshes', async () => {
+    freshDate();
+    mockApi({ 'GET /api/pricing': pricingRows(), 'GET /api/properties': [{ property_id: 'P1', property_name: 'Housr Wakad', city: 'Pune', is_active: true }] });
+    const first = renderHook(() => ({ pricing: usePricingRecords(), props: useProperties() }));
+    await waitFor(() => expect(first.result.current.pricing.loading).toBe(false));
+    await waitFor(() => expect(readPersisted('/properties')).not.toBeNull());
+    const count = first.result.current.pricing.data.length;
+    expect(count).toBeGreaterThan(0);
+    first.unmount();
+    clearSharedGets(); clearPricingCache();
+
+    let release: () => void = () => undefined;
+    mockApi({ 'GET /api/pricing': () => new Promise(resolve => { release = () => resolve(new Response(JSON.stringify([]), { status: 200 })); }) });
+    const second = renderHook(() => ({ pricing: usePricingRecords(), props: useProperties() }));
+    expect(second.result.current.pricing.loading).toBe(false);
+    expect(second.result.current.pricing.data).toHaveLength(count);
+    expect(second.result.current.pricing.updatedAt).not.toBeNull();
+    expect(second.result.current.props.data[0]).toMatchObject({ id: 'P1', name: 'Housr Wakad' });
+    release();
+    await waitFor(() => expect(second.result.current.pricing.data).toHaveLength(0)); // the fresh answer replaces it
+  });
+
+  it('nothing is saved after sign-out, a 401, or when the saved copy is broken or over a day old', async () => {
+    freshDate();
+    mockApi({ 'GET /api/properties': [{ property_id: 'P1', property_name: 'Housr Wakad', city: 'Pune', is_active: true }] });
+    const { result, unmount } = renderHook(() => useProperties());
+    await waitFor(() => expect(readPersisted('/properties')).not.toBeNull());
+    expect(result.current.data).toHaveLength(1);
+    unmount();
+    mockApi({ 'POST /api/auth/logout': { ok: true } });
+    await authService.logout();
+    expect(readPersisted('/properties')).toBeNull();
+
+    window.localStorage.setItem('housr-data:v1:/properties', '{broken');
+    expect(readPersisted('/properties')).toBeNull();
+    window.localStorage.setItem('housr-data:v1:/properties', JSON.stringify({ at: Date.now() - 25 * 3600_000, body: '[]' }));
+    expect(readPersisted('/properties')).toBeNull();
+    window.localStorage.setItem('housr-data:v1:/comp-pricing?fromDate=2026-09-01&limit=10000', JSON.stringify({ at: Date.now(), body: '[1]' }));
+    expect(readPersisted('/comp-pricing?fromDate=2026-09-02&limit=10000')?.json).toEqual([1]); // yesterday's copy of the same list
   });
 });

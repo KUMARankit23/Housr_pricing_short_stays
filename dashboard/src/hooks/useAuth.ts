@@ -15,6 +15,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { authService, type AuthUser } from '../services/authService';
+import { clearPersisted } from '../services/api';
 
 export type AuthState = 'loading' | 'authed' | 'anon' | 'error';
 
@@ -44,6 +45,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const response = await originalFetch(input, init);
   
   if (response.status === 401 && typeof input === 'string' && input.includes('/api/')) {
+    clearPersisted(); // the session ended: its saved page data goes with it
     triggerOn401();
   }
   
@@ -70,6 +72,7 @@ export function useAuth(): UseAuthReturn {
       
       // 401 means no valid session - go to anon state
       if (authError.message === 'UNAUTHORIZED') {
+        clearPersisted();
         setUser(null);
         setState('anon');
         setError(null);

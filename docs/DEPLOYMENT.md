@@ -150,6 +150,9 @@ The web app URL stays the same.
   dashboard, the next read always waits for fresh data.
 - A read that times out (12 s) or fails in transit is retried once. Writes are never retried.
 - In the browser, the search box, the page and its cards share one request per list for 15 seconds.
+- The browser also keeps the last data it loaded (localStorage), so after the first visit every page opens
+  instantly with that copy and swaps in fresh data when it arrives. It is deleted on sign-out or when the
+  session ends, and ignored once it is more than 24 hours old.
 - Each Vercel instance has its own memory, so the very first load after a quiet spell waits for Apps Script
   (usually 2–4 seconds).
 
