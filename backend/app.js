@@ -29,7 +29,13 @@ import {
   validateNewProperty,
   validatePropertyUpdate,
   validatePropertyId,
-  validateHistoryQuery
+  validateHistoryQuery,
+  validateCompPricingQuery,
+  validateNewCompetitor,
+  validateCompetitorUpdate,
+  validateCompId,
+  validateCompetitorRemoval,
+  validateRateRuleUpdate
 } from './lib/validation.js';
 
 export const SESSION_COOKIE = 'housr_session';
@@ -445,6 +451,72 @@ export function createApp(config, {
     try {
       const result = await writeAndInvalidate('deleteProperty', { property_id: id.value });
       return res.json({ ok: true, message: result.message, property_id: id.value });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Comp sets: competitors, rate rules and competitor prices (Comp_Set / Rate_Rules / Comp_Raw)
+  // ---------------------------------------------------------------------------
+
+  app.get('/api/comp-sets', async (req, res, next) => {
+    try {
+      const data = await cachedRead('compSets');
+      res.json({
+        competitors: Array.isArray(data?.competitors) ? data.competitors : [],
+        rules: Array.isArray(data?.rules) ? data.rules : []
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/comp-pricing', withValidation(validateCompPricingQuery, 'query'), async (req, res, next) => {
+    try {
+      const data = await cachedRead('compPricing', req.validated);
+      res.json(Array.isArray(data) ? data : []);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/comp-sets/competitors', mutationLimiter, withValidation(validateNewCompetitor, 'body'), async (req, res, next) => {
+    try {
+      const result = await writeAndInvalidate('addCompetitor', req.validated);
+      res.status(201).json({ ok: true, data: result.data });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/comp-sets/competitors/:id', mutationLimiter, withValidation(validateCompetitorUpdate, 'body'), async (req, res, next) => {
+    const id = validateCompId(req.params.id);
+    if (id.error) return res.status(400).json({ error: id.error });
+    try {
+      const result = await writeAndInvalidate('updateCompetitor', { comp_id: id.value, updates: req.validated });
+      return res.json({ ok: true, data: result.data });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Permanent removal: the body must repeat the competitor's exact name (checked again in Apps Script).
+  app.delete('/api/comp-sets/competitors/:id', mutationLimiter, withValidation(validateCompetitorRemoval, 'body'), async (req, res, next) => {
+    const id = validateCompId(req.params.id);
+    if (id.error) return res.status(400).json({ error: id.error });
+    try {
+      await writeAndInvalidate('removeCompetitor', { comp_id: id.value, competitor: req.validated.competitor });
+      return res.json({ ok: true, comp_id: id.value });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  app.put('/api/comp-sets/rules', mutationLimiter, withValidation(validateRateRuleUpdate, 'body'), async (req, res, next) => {
+    try {
+      await writeAndInvalidate('updateRateRule', req.validated);
+      return res.json({ ok: true });
     } catch (err) {
       return next(err);
     }
