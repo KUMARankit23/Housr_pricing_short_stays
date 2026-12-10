@@ -1,21 +1,25 @@
 // Background service worker: scheduled, hands-free price collection.
-// Pure logic lives in auto_core.js (tested with `node --test extension/test/`).
-importScripts("parse.js", "auto_core.js");
+// Pure logic lives in auto_core.js and scheduler.js (tested with `node --test extension/test/`).
+importScripts("parse.js", "auto_core.js", "scheduler.js");
 
 const A = self.AutoCore;
+const Sched = self.Scheduler;
 const ALARM_FULL = "auto-full";
 const ALARM_TICK = "auto-tick";      // every minute: resume an interrupted queue / run due retries
 const STATE_KEY = "auto";             // chrome.storage.local key holding all automation state
 
 // State shape (kept small):
 // { enabled, lastRunStart, lastRunEnd, nextRunAt, runError, running: {heartbeat, kind} | null,
-//   queue: [item...], items: { "<property>|<site>": {property, city, site, url, status, reason, at, attempts, retryAt} } }
+//   queue: [item...], items: { "<property>|<site>": {property, city, site, url, status, reason, at, attempts, retryAt} },
+//   sitePace: { [site]: {readyAt, slowdown} }, siteCooldown: { [site]: untilMs },
+//   outbox: [row waiting to be saved...] (see AutoCore outbox) }
 
 async function getState() {
   const s = (await chrome.storage.local.get(STATE_KEY))[STATE_KEY] || {};
   if (s.enabled === undefined) s.enabled = true;   // default ON
   s.items = s.items || {};
   s.queue = s.queue || [];
+  s.outbox = s.outbox || [];
   return s;
 }
 async function setState(patch) {
@@ -95,12 +99,15 @@ function waitForComplete(tabId, timeoutMs) {
     const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); clearInterval(poll); chrome.tabs.onUpdated.removeListener(onUpd); fn(v); };
     const onUpd = (id, info) => { if (id === tabId && info.status === "complete") finish(resolve); };
     const timer = setTimeout(() => finish(reject, Object.assign(new Error("timeout"), { reason: "timeout" })), timeoutMs);
-    // poll as well (covers "complete" firing before the listener was attached) and keeps the worker alive
-    const poll = setInterval(async () => {
+    // Check now and poll as well: covers "complete" firing before the listener was attached, and
+    // keeps the worker alive.
+    const check = async () => {
       try { const t = await chrome.tabs.get(tabId); if (t.status === "complete") finish(resolve); }
       catch (e) { finish(reject, Object.assign(new Error("tab closed"), { reason: "tab_closed" })); }
-    }, 5000);
+    };
+    const poll = setInterval(check, 1000);
     chrome.tabs.onUpdated.addListener(onUpd);
+    check();
   });
 }
 
@@ -166,33 +173,30 @@ async function openAndExtract(url, site) {
   await setState({ openTabId: tab.id });
   try {
     await waitForComplete(tab.id, A.LOAD_TIMEOUT_MS);
-    await sleep(A.SETTLE_MS);
-    // Prices are drawn by JavaScript (and background tabs are slowed down), so keep
-    // re-reading the page until a price block appears or PRICE_WAIT_MS passes.
-    const read = async () => {
-      try {
-        return await chrome.scripting.executeScript({
-          target: { tabId: tab.id, allFrames: false },
-          func: () => ({
-            title: document.title,
-            h1: (document.querySelector("h1") || {}).innerText || "",
-            text: document.body ? document.body.innerText : ""
-          })
-        });
-      } catch (e) {
-        // e.g. an error page or a host we have no permission for
-        throw Object.assign(new Error(e.message), { reason: "blocked" });
-      }
+    // Prices are drawn by JavaScript after "complete". Read the page inside the tab as soon as the
+    // price block (or a sold-out / captcha notice) is there and the page has stopped changing.
+    // OTA pages must also show the hotel name, so a real sold-out page is never mistaken for a
+    // dead listing (which has no name at all).
+    const readReady = async () => {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: false },
+        func: A.readWhenReady,
+        args: [A.readyOptions(site)]
+      });
+      const r = (results || []).map((x) => x.result).filter(Boolean)[0];
+      if (!r) throw new Error("page gave no result");
+      return r;
     };
-    let results = await read();
-    const waitUntil = Date.now() + A.PRICE_WAIT_MS;
-    while (Date.now() < waitUntil) {
-      const text = ((results || [])[0] || {}).result?.text || "";
-      if (A.PRICE_READY_RX.test(text) || A.detectBlock("", text) === "captcha" || /sold\s*out/i.test(text)) break;
-      await sleep(2500);
-      results = await read();
+    let frame;
+    try { frame = await readReady(); }
+    catch (e) {
+      // The page navigated while we waited (e.g. a redirect): read the new page once. Still
+      // failing means an error page or a host we have no permission for.
+      await waitForComplete(tab.id, A.LOAD_TIMEOUT_MS);
+      try { frame = await readReady(); }
+      catch (e2) { throw Object.assign(new Error(e2.message), { reason: "blocked" }); }
     }
-    const frame = (results || []).map((x) => x.result).filter(Boolean)[0] || {};
+    await heartbeat();
     const t = await chrome.tabs.get(tab.id);
     frame.url = t.url || t.pendingUrl || url;
     if (A.REVIEW_SITES.includes(site) && !self.Parse.isNotAvailable(frame.text, site) && !A.detectBlock(frame.title, frame.text)) {
@@ -247,55 +251,110 @@ async function startFullRun(kind, slot) {
     await logError("properties", e);
     return false;
   }
-  const work = A.buildItems(props);
+  // Comp sets are optional: if they cannot be loaded, Housr prices are still collected.
+  let comps = null;
+  try { comps = await A.fetchCompSets(fetch.bind(self), url, token); }
+  catch (e) { await logError("compSets", e); }
+  const work = A.buildItems(props, comps);
   // Fresh run: every item gets a clean attempt counter; drop items no longer in the master.
   const items = {};
-  for (const it of work) items[it.key] = { property: it.property, city: it.city, site: it.site, url: it.url, status: "pending", reason: "", at: null, attempts: 0, retryAt: null };
-  const patch = { lastRunStart: now, lastRunEnd: null, runError: work.length ? null : "no_active_items", items, queue: work, lastRunKind: kind, runStartRetryAt: null };
+  for (const it of work) {
+    items[it.key] = { property: it.property, city: it.city, site: it.site, url: it.url, status: "pending", reason: "", at: null, attempts: 0, retryAt: null };
+    for (const k of A.COMP_FIELDS) if (it[k] !== undefined) items[it.key][k] = it[k];
+  }
+  // sitePace resets: a slowdown after a block lasts for one run only.
+  const patch = { lastRunStart: now, lastRunEnd: null, runError: work.length ? null : "no_active_items", items, queue: work, lastRunKind: kind, runStartRetryAt: null, sitePace: {} };
   if (slot) patch.lastRunSlot = slot;
   await setState(patch);
   await drain();
   return true;
 }
 
-// Process the persisted queue, then any due retries. Safe to call repeatedly.
+// Send captured rows from the outbox to the sheet, oldest first: until `deadlineMs`, at most
+// `limit` rows. Runs only inside drain (which holds the lock), so it is the only writer.
+async function flushOutbox(deadlineMs, limit = Infinity) {
+  for (let sent = 0; sent < limit && Date.now() < deadlineMs; sent++) {
+    const s = await getState();
+    const entry = A.outboxNext(s.outbox, Date.now());
+    if (!entry) return;
+    const { url } = await chrome.storage.local.get(["url"]);
+    const result = url
+      ? await A.postCapture(fetch.bind(self), url, entry.payload, entry.bestEffort ? { attempts: 1 } : {})
+      : { ok: false, reason: "settings_missing", transient: true };
+    const cur = await getState();
+    const nowMs = Date.now();
+    const { outbox, done } = A.outboxAfterSend(cur.outbox, entry.id, result, nowMs);
+    if (outbox === cur.outbox) return;   // row already gone (cannot happen with one writer; never spin)
+    if (done && !done.ok && !entry.bestEffort) await logError("save " + entry.key, new Error("the sheet did not accept the row"));
+    await setState({ outbox, items: A.applySaveResult(cur, done, nowMs), running: { kind: "drain", heartbeat: nowMs } });
+  }
+}
+
+// Process the persisted queue and the run's retries. Each site keeps its own pace (scheduler.js):
+// while one site rests, pages of the other sites are loaded and captured rows are saved.
+// Safe to call repeatedly.
 async function drain() {
   if (!(await acquireLock("drain"))) return;
   try {
-    let first = true;
+    {
+      // Close off retries whose window has ended (e.g. held back by a site cooldown).
+      const s0 = await getState();
+      const expired = A.expireRetries(s0.items, Date.now());
+      if (expired !== s0.items) await setState({ items: expired });
+    }
     for (;;) {
       const s = await getState();
-      let next = s.queue[0];
-      let fromQueue = true;
-      if (!next) {
-        if (!s.enabled) break;
-        next = A.dueRetries(s.items, Date.now())[0];
-        fromQueue = false;
+      const planAt = Date.now();
+      const plan = Sched.planNext({
+        queue: s.queue,
+        retries: A.pendingRetries(s.items),
+        pace: s.sitePace || {},
+        cooldowns: s.siteCooldown || {},
+        nowMs: planAt,
+        // Retries belong to a run window and stop when the automation is switched off.
+        retriesAllowed: !!s.enabled && !!A.windowAt(planAt)
+      });
+      if (!plan.next) {
+        // Nothing may load yet. A short rest (site pace) is spent saving rows, then waiting. A long
+        // one (site paused after a block, retry in 10-20 min) is left to the 1-minute alarm.
+        if (plan.readyAt == null || plan.readyAt - planAt > Sched.MAX_INLINE_WAIT_MS) break;
+        await flushOutbox(plan.readyAt - A.SAVE_BUDGET_MS);
+        if (plan.readyAt > Date.now()) await sleep(plan.readyAt - Date.now());
+        continue;
       }
-      if (!next) break;
+      // A row that has waited too long goes before the next page (pages may never leave a rest).
+      if (A.outboxOverdue(s.outbox, planAt)) { await flushOutbox(Infinity, 1); continue; }
 
-      if (!first) await sleep(A.randomGapMs(null, A.policyAt(Date.now())));
-      first = false;
-
+      const { next, fromQueue } = plan;
       const { url, token } = await chrome.storage.local.get(["url", "token"]);
       const dates = A.istStayDates(Date.now());           // recomputed for every item
       let result;
       if (!url || !token) result = { ok: false, reason: "settings_missing" };
       else {
-        try { result = await A.processItem(next, { openAndExtract, fetch: fetch.bind(self), Parse: self.Parse, token, postUrl: url, dates }); }
+        try { result = await A.captureItem(next, { openAndExtract, Parse: self.Parse, token, dates, runId: s.lastRunStart }); }
         catch (e) { result = { ok: false, reason: "error" }; await logError("item " + next.key, e); }
       }
 
       const cur = await getState();
-      const prev = cur.items[next.key] || { property: next.property, city: next.city, site: next.site, url: next.url, attempts: 0 };
+      // Several "listing removed" pages in a row on one site = the site is blocking us.
+      result = Sched.classifyResult(cur.sitePace, next.site, result);
+      const prev = cur.items[next.key] || { ...next, attempts: 0 };
       const nowMs = Date.now();
       let rec = A.recordResult(prev, { ok: result.ok, reason: result.reason, action: result.action, nowMs, policy: A.policyAt(nowMs) });
       rec = A.limitRetryToWindow(rec, nowMs);   // retries must finish inside the window (by 1 PM / 4 PM)
       if (!cur.enabled && rec.status === "retry") rec = { ...rec, status: "failed", retryAt: null }; // no retries while switched off
       const items = { ...cur.items, [next.key]: { ...rec, checkin: dates.checkin } };
       const queue = fromQueue ? cur.queue.filter((q) => q.key !== next.key) : cur.queue;
-      await setState({ items, queue, running: { kind: "drain", heartbeat: Date.now() } });
+      const outbox = result.ok ? A.outboxAdd(cur.outbox, result.saves, { key: next.key, runId: cur.lastRunStart, nowMs }) : (cur.outbox || []);
+      const blocked = A.BLOCK_REASONS.includes(result.reason);
+      const siteCooldown = A.updateCooldowns(cur.siteCooldown, next.site, result, nowMs);
+      // The site rests for its gap from now (longer after a block); the other sites carry on.
+      const sitePace = Sched.afterPage(cur.sitePace, next.site, nowMs, { blocked, reason: result.reason, policy: A.policyAt(nowMs) });
+      if (blocked) await logError("site paused " + next.site, new Error(result.reason + " on " + next.key));
+      await setState({ items, queue, outbox, siteCooldown, sitePace, running: { kind: "drain", heartbeat: Date.now() } });
     }
+    // Pages done (or waiting for a later retry): save whatever is due now.
+    await flushOutbox(Infinity);
     const s = await getState();
     if (!s.queue.length && s.lastRunEnd == null && s.lastRunStart) await setState({ lastRunEnd: Date.now() });
   } finally {
@@ -321,7 +380,10 @@ chrome.alarms.onAlarm.addListener(safe("alarm", async (alarm) => {
   } else if (alarm.name === ALARM_TICK) {
     await closeOrphanTab();
     if (s.queue.length || (s.enabled && A.dueRetries(s.items, Date.now()).length)) await drain();
-    else await maybeStartScheduledRun();   // catch up if Chrome/the computer woke up mid-window, or retry a failed start
+    else {
+      if (A.outboxNext(s.outbox, Date.now())) await drain();   // rows still waiting to be saved
+      await maybeStartScheduledRun();   // catch up if Chrome/the computer woke up mid-window, or retry a failed start
+    }
     await ensureAlarms();                   // self-heal: recreate alarms if Chrome dropped them
   }
 }));

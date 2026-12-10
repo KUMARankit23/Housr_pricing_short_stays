@@ -40,6 +40,8 @@
     return m ? parseFloat(m[0].replace(/,/g, "")) : null;
   };
 
+  const round2 = (v) => Math.round(v * 100) / 100;
+
   P.detectSite = (host) => {
     if (/makemytrip\.com$/.test(host)) return "makemytrip";
     if (/goibibo\.com$/.test(host)) return "goibibo";
@@ -50,7 +52,40 @@
   // Room-offer blocks on hotel pages (verified against real page text, 8 Dec 2026):
   //  Housr booking engine (letsbook.me): "₹1,100.00 Total for 1 Room • 1 Night + ₹55.00 Taxes & fees Total for stay ₹1,155.00"
   //  MakeMyTrip / Goibibo hotel page:   "₹ 12,500  ₹ 11,038  +₹ 2,025 Taxes & Fees Per Night" (struck-out price optional)
-  const HOUSR_OFFER = /₹\s*([\d,]+(?:\.\d+)?)\s*Total for[\s\S]{0,60}?\+\s*₹\s*([\d,]+(?:\.\d+)?)\s*Taxes[\s\S]{0,60}?Total for stay\s*₹\s*([\d,]+(?:\.\d+)?)/gi;
+  //
+  // Verified live on letsbook.me, 10 Dec 2026 (Housr Wakad):
+  //  - every rate plan shows "[₹struck] ₹price Total for 1 Night + ₹tax Taxes & fees Total for stay ₹final"
+  //    and then EITHER "Select Room" (bookable) OR "Sold Out" (not bookable that night);
+  //  - a fully sold-out night still lists every plan WITH prices, each marked "Sold Out", plus
+  //    "Rooms available from 13 Dec / Update your check-in to view available rooms".
+  //  So a Housr price only counts when its plan is not marked "Sold Out".
+  const HOUSR_OFFER = /(?:₹\s*([\d,]+(?:\.\d+)?)(?![\d,.])\s*)?₹\s*([\d,]+(?:\.\d+)?)\s*Total for[\s\S]{0,60}?\+\s*₹\s*([\d,]+(?:\.\d+)?)\s*Taxes[\s\S]{0,60}?Total for stay\s*₹\s*([\d,]+(?:\.\d+)?)([^\n]*\n?[^\n]{0,40})/gi;
+  // Second letsbook layout (live 10 Dec 2026 ~15:00 on Benson, Garrett, Karen, 43 DLF Gachibowli;
+  // plans sold with a promo code, e.g. "20% off / Code Housr 20% / Apply code"). The shown amount
+  // already INCLUDES taxes and there is no struck price:
+  //   "₹4,828.96\nTotal for 1 Night\n₹229.96 Taxes & fees included\nSelect Room"
+  //   (the "Best Deal recommended by AI" box repeats a plan as "Total for 1 Room\n•\n1 Night").
+  const HOUSR_OFFER_INCL = /₹\s*([\d,]+(?:\.\d+)?)\s*Total for 1 (?:Room|Night)[^₹]{0,30}?₹\s*([\d,]+(?:\.\d+)?)\s*Taxes\s*&\s*fees\s*included([^\n]*\n?[^\n]{0,40})/gi;
+  const HOUSR_SOLD_OUT_MARK = /^\s*(?:incl\.?[^\n]*)?\s*sold\s*out\b/i;
+  P.HOUSR_NO_ROOMS_RX = /update your check-?in to view available rooms|rooms available from\s+\d{1,2}\s+[a-z]{3}|change your check-?in date to book this room/i;
+
+  /** Every rate plan on a letsbook.me page: {strike, price, taxes, final, soldOut}. */
+  P.housrOffers = (text) => {
+    const out = [];
+    for (const m of String(text || "").matchAll(HOUSR_OFFER)) {
+      const strike = P.parsePrice(m[1]), price = P.parsePrice(m[2]), taxes = P.parsePrice(m[3]), final = P.parsePrice(m[4]);
+      if (price == null || taxes == null || final == null || price < 100 || taxes < 0 || taxes > price) continue;
+      // The page's own total must add up (paise rounding allowed); otherwise the match is garbage.
+      if (Math.abs(price + taxes - final) > 2) continue;
+      out.push({ strike: strike != null && strike > price ? strike : null, price, taxes, final, soldOut: HOUSR_SOLD_OUT_MARK.test(m[5] || "") });
+    }
+    for (const m of String(text || "").matchAll(HOUSR_OFFER_INCL)) {
+      const final = P.parsePrice(m[1]), taxes = P.parsePrice(m[2]);
+      if (final == null || taxes == null || taxes < 0 || final - taxes < 100 || taxes > final - taxes) continue;
+      out.push({ strike: null, price: round2(final - taxes), taxes, final, soldOut: HOUSR_SOLD_OUT_MARK.test(m[3] || "") });
+    }
+    return out;
+  };
 
   // ---------------------------------------------------------------------------
   // OTA hotel pages: only trust offers that belong to the hotel's OWN room list,
@@ -59,7 +94,10 @@
   // suggestions or promo banners are never followed by these buttons, so they are ignored.
   // ---------------------------------------------------------------------------
   const NUM = String.raw`([\d,]+(?:\.\d+)?)`;
-  const ROOM_BUTTON = String.raw`(?:BOOK THIS NOW|BOOK NOW|SELECT ROOM|VIEW \d+ ROOM OPTIONS?)`;
+  // Apartments/homestays use other words (live 10 Dec 2026, Goibibo BluO: "VIEW 2 PROPERTY OPTIONS",
+  // "SELECT APARTMENT"). Keep in sync with A.PRICE_READY_RX in auto_core.js (a test checks this).
+  const ROOM_BUTTON = String.raw`(?:BOOK THIS NOW|BOOK NOW|SELECT (?:ROOMS?|APARTMENTS?|VILLAS?|HOMES?|HOMESTAYS?|PROPERTY|PROPERTIES|UNITS?|BEDS?|COTTAGES?|STUDIOS?|SUITES?)|VIEW \d+ (?:ROOMS?|APARTMENTS?|VILLAS?|HOMES?|HOMESTAYS?|PROPERTY|PROPERTIES|UNITS?|BEDS?|COTTAGES?|STUDIOS?|SUITES?) OPTIONS?)`;
+  P.ROOM_BUTTON_SRC = ROOM_BUTTON;
   // MMT:  "₹ 3,200Per Night:\n\n₹ 1,588\n+ ₹ 192 taxes & fees\nBOOK THIS NOW"
   //       "₹ 3,200\n\n₹ 1,588\n\n+₹ 192 Taxes & Fees Per Night\n\nBook with ₹0\n\nBOOK NOW"
   const MMT_ROOM_OFFER = new RegExp(String.raw`(?:₹\s*${NUM}(?![\d,.])\s*(?:Per Night:?)?\s*)?₹\s*${NUM}\s*\+\s*₹\s*${NUM}\s*taxes\s*&\s*fees[\s\S]{0,70}?${ROOM_BUTTON}`, "gi");
@@ -84,12 +122,12 @@
   P.extractOffer = (text, site) => {
     const t = String(text || "");
     if (site === "housr") {
-      let best = null;
-      for (const m of t.matchAll(HOUSR_OFFER)) {
-        const room = P.parsePrice(m[1]), taxes = P.parsePrice(m[2]), final = P.parsePrice(m[3]);
-        if (final != null && (!best || final < best.final)) best = { listed: room, after_discount: room, taxes, final };
-      }
-      return best;
+      // Cheapest plan a guest can actually book tonight; sold-out plans never count.
+      const open = P.housrOffers(t).filter((o) => !o.soldOut);
+      if (!open.length) return null;
+      const best = open.reduce((a, b) => (b.final < a.final ? b : a));
+      const listed = best.strike || best.price;
+      return { listed, property_discount: best.strike ? round2(best.strike - best.price) : null, after_discount: best.price, taxes: best.taxes, final: best.final };
     }
     if (site === "makemytrip" || site === "goibibo") {
       const offers = roomOffers(t, site === "makemytrip" ? MMT_ROOM_OFFER : GI_ROOM_OFFER);
@@ -108,6 +146,12 @@
   /** True when the page says the selected night is not bookable (and shows no room of its own). */
   P.isNotAvailable = (text, site) => {
     const t = String(text || "");
+    if (site === "housr") {
+      // Prices are shown even when every plan is sold out, so decide from the plans themselves.
+      const offers = P.housrOffers(t);
+      if (offers.length) return offers.every((o) => o.soldOut);
+      return P.HOUSR_NO_ROOMS_RX.test(t) || P.NOT_AVAILABLE_RX.test(t);
+    }
     if (!P.NOT_AVAILABLE_RX.test(t)) return false;
     return !P.extractOffer(t, site);
   };

@@ -22,13 +22,16 @@
   A.MIN_MINUTES_LEFT_TO_START = 45;
   A.RETRY_DELAY_MINUTES = 20;        // failed item retried 20 min later
   A.MAX_RETRIES = 2;                 // at most 2 retries per item per full run
-  A.GAP_MIN_MS = 20000;              // randomized gap between page loads
+  // Rest between two pages of the SAME MakeMyTrip/Goibibo site (outside a window; inside one the
+  // window's gapMinMs..gapMaxMs apply). Housr's own site has a shorter gap: see scheduler.js.
+  A.GAP_MIN_MS = 20000;
   A.GAP_MAX_MS = 40000;
   A.LOAD_TIMEOUT_MS = 60000;         // tab must reach status "complete" within this
-  A.SETTLE_MS = 4000;                // minimum wait after load for client-rendered prices
-  A.PRICE_WAIT_MS = 25000;           // keep checking up to this long for a price to appear
+  A.PRICE_WAIT_MS = 25000;           // after load: wait at most this long for the price block to render
+  A.READY_QUIET_MS = 1000;           // price block present AND page unchanged this long -> read it
+  A.READY_SETTLE_MAX_MS = 4000;      // a page that never goes quiet (carousels) is read this long after ready
   A.REVIEW_WAIT_MS = 30000;          // max wait for the review page after clicking the room
-  A.PRICE_READY_RX = /total for stay|total amount to be paid|taxes\s*&\s*fees[\s\S]{0,70}?(?:BOOK THIS NOW|BOOK NOW|SELECT ROOM|VIEW \d+ ROOM OPTIONS?)|not available for (?:the )?selected dates|you just missed it|this property is sold out|no rooms available/i;
+  A.PRICE_READY_RX = /total for stay|taxes\s*&\s*fees\s*included|total amount to be paid|taxes\s*&\s*fees[\s\S]{0,70}?(?:BOOK THIS NOW|BOOK NOW|SELECT (?:ROOMS?|APARTMENTS?|VILLAS?|HOMES?|HOMESTAYS?|PROPERTY|PROPERTIES|UNITS?|BEDS?|COTTAGES?|STUDIOS?|SUITES?)|VIEW \d+ (?:ROOMS?|APARTMENTS?|VILLAS?|HOMES?|HOMESTAYS?|PROPERTY|PROPERTIES|UNITS?|BEDS?|COTTAGES?|STUDIOS?|SUITES?) OPTIONS?)|not available for (?:the )?selected dates|you just missed it|this property is sold out|no rooms available/i;
   A.LOCK_STALE_MS = 3 * 60000;       // a run whose heartbeat is older than this is considered dead
   A.SITES = ["housr", "makemytrip", "goibibo"];
 
@@ -126,6 +129,20 @@
     return { ...rec, status: "failed", retryAt: null, reason: rec.reason ? `${rec.reason} (window closed)` : "window_closed" };
   };
 
+  /** Retries still pending when their window has closed become failures (window closed). */
+  A.expireRetries = (items, nowMs) => {
+    const w = A.windowAt(nowMs);
+    let changed = false;
+    const out = {};
+    for (const [k, s] of Object.entries(items || {})) {
+      if (s && s.status === "retry" && (!w || (s.retryAt != null && s.retryAt >= w.endMs) || (s.at != null && s.at < w.startMs))) {
+        out[k] = { ...s, status: "failed", retryAt: null, reason: s.reason ? `${s.reason} (window closed)` : "window_closed" };
+        changed = true;
+      } else out[k] = s;
+    }
+    return changed ? out : items;
+  };
+
   A.formatDate = (iso, format) => {
     const [y, m, d] = iso.split("-");
     switch (format) {
@@ -168,13 +185,137 @@
   const CAPTCHA_RX = /captcha|verify (?:that )?you(?:'| a)re (?:a )?human|are you a robot|i'?m not a robot|press (?:&|and) hold|unusual traffic|security check to continue|checking your browser|human verification/i;
   const BLOCKED_RX = /access denied|request blocked|you have been blocked|you don'?t have permission to access|403 forbidden|\bforbidden\b|too many requests|rate limit(?:ed)?|bot (?:detected|activity)|service unavailable|502 bad gateway|504 gateway|err_|this site can.t be reached/i;
 
+  // MakeMyTrip's bot wall (seen live 10 Dec 2026): the whole page is just "200-OK".
+  const BARE_STATUS_RX = /^\s*(?:\d{3}\s*-?\s*(?:OK|Error|Forbidden)?|OK)\s*$/i;
+
+  A.CAPTCHA_RX = CAPTCHA_RX;
+  A.BARE_STATUS_RX = BARE_STATUS_RX;
+
+  /**
+   * Runs INSIDE the hotel page (injected with chrome.scripting.executeScript, so it must not use
+   * anything outside its own body). Resolves once the price block, a sold-out notice or a
+   * captcha is on the page AND the page has stopped changing; or when maxMs passes.
+   * Replaces a fixed "wait 4 s, then poll every 2.5 s": a fast page is read as soon as it is
+   * complete, a slow one still gets up to maxMs, and every rate plan has rendered when we read.
+   * opts: { readySrc, readyFlags, captchaSrc, bareSrc, needName, quietMs, settleMaxMs, maxMs, tickMs, bareAfterMs }
+   */
+  A.readWhenReady = function readWhenReady(opts) {
+    const READY = new RegExp(opts.readySrc, opts.readyFlags || "i");
+    const CAPTCHA = new RegExp(opts.captchaSrc, "i");
+    const BARE = new RegExp(opts.bareSrc, "i");
+    const SOLD = /sold\s*out/i;
+    const snap = () => ({
+      title: document.title,
+      h1: (document.querySelector("h1") || {}).innerText || "",
+      text: document.body ? document.body.innerText : ""
+    });
+    return new Promise((resolve) => {
+      const start = Date.now();
+      let lastChange = start, readySince = null, done = false, timer = null, obs = null;
+      const finish = (state) => {
+        if (done) return;
+        done = true;
+        if (obs) obs.disconnect();
+        clearInterval(timer);
+        resolve({ ...snap(), state, waitedMs: Date.now() - start });
+      };
+      try {
+        obs = new MutationObserver(() => { lastChange = Date.now(); });
+        obs.observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+      } catch (e) { obs = null; }
+      const check = () => {
+        const now = Date.now();
+        const f = snap();
+        const head = f.title + "\n" + f.text.slice(0, 2000);
+        if (CAPTCHA.test(head)) return finish("blocked");
+        if (BARE.test(f.text) && now - start >= (opts.bareAfterMs == null ? 3000 : opts.bareAfterMs)) return finish("blocked");
+        const ready = (READY.test(f.text) || SOLD.test(f.text)) && (!opts.needName || f.h1.trim() !== "");
+        if (ready) {
+          if (readySince == null) readySince = now;
+          if (now - lastChange >= opts.quietMs || now - readySince >= opts.settleMaxMs) return finish("ready");
+        } else readySince = null;
+        if (now - start >= opts.maxMs) finish("timeout");
+      };
+      timer = setInterval(check, opts.tickMs || 300);
+      check();
+    });
+  };
+
+  /** Arguments for readWhenReady on `site` (OTA pages must show the hotel name before we read). */
+  A.readyOptions = (site) => ({
+    readySrc: A.PRICE_READY_RX.source, readyFlags: A.PRICE_READY_RX.flags,
+    captchaSrc: CAPTCHA_RX.source, bareSrc: BARE_STATUS_RX.source,
+    needName: site !== "housr",
+    quietMs: A.READY_QUIET_MS, settleMaxMs: A.READY_SETTLE_MAX_MS, maxMs: A.PRICE_WAIT_MS
+  });
+
   A.detectBlock = (title, text) => {
     const head = `${title || ""}\n${String(text || "").slice(0, 2000)}`;
     if (CAPTCHA_RX.test(head)) return "captcha";
     if (BLOCKED_RX.test(head)) return "blocked";
+    if (BARE_STATUS_RX.test(String(text || ""))) return "blocked";
     if (String(text || "").trim().length < 200) return "empty_page";
     return null;
   };
+
+  // ---------------------------------------------------------------------------
+  // Site cooldown: when a site shows a captcha or a block page, stop sending it pages for a
+  // while and keep working on the other sites. Hammering a site that is blocking us only
+  // makes the block longer (and we never try to get past it).
+  // ---------------------------------------------------------------------------
+  // soft_block: the site serves empty "removed listing" pages for every hotel (seen on Goibibo,
+  // 10 Dec 2026) instead of a captcha. Decided by Scheduler.classifyResult.
+  A.BLOCK_REASONS = ["captcha", "blocked", "soft_block"];
+  A.SITE_COOLDOWN_MINUTES = 15;
+
+  /** New cooldown map after a result: blocks start/extend a site's pause; a save clears it. */
+  A.updateCooldowns = (cooldowns, site, result, nowMs) => {
+    const next = { ...(cooldowns || {}) };
+    if (!site) return next;
+    if (result && A.BLOCK_REASONS.includes(result.reason)) next[site] = nowMs + A.SITE_COOLDOWN_MINUTES * 60000;
+    else if (result && result.ok) delete next[site];
+    return next;
+  };
+
+  /** Stable id of one capture: run + link + night (no run id → no id, the sheet then always saves). */
+  A.captureId = (runId, item, dates) => {
+    if (runId == null || runId === "" || !item || !dates) return "";
+    const link = item.key || (item.kind === "comp" ? A.compKey(item.comp_id, item.site) : `${item.property}|${item.site}`);
+    return `${runId}|${link}|${dates.checkin}`;
+  };
+
+  /** A search-results page (many hotels) is never the hotel we asked for. */
+  A.isSearchResultsPage = (url, site) => {
+    const u = String(url || "");
+    if (site === "makemytrip") return /makemytrip\.com\/hotels\/hotel-listing/i.test(u);
+    if (site === "goibibo") return /goibibo\.com\/hotels\/(?:find-hotels-in|hotels-in-)[^/]*\/?/i.test(u) || /goibibo\.com\/hotels\/?(?:\?|$)/i.test(u);
+    return false;
+  };
+
+  // ---------------------------------------------------------------------------
+  // Is this page really the hotel we asked for?
+  // Live 10 Dec 2026: a dead Goibibo listing (Saltstayz Express, One Tree Arjun Marg) shows a
+  // generic page titled "Book Cheap Flights, ..." with NO hotel name and "This Property is Sold Out",
+  // which would otherwise be saved as "sold out" every day. A real sold-out page carries the name.
+  // ---------------------------------------------------------------------------
+  const NAME_STOP = new Set(("the a an and of by at in on near opp hotel hotels stay stays inn residency residences " +
+    "suites suite rooms room service serviced apartments apartment studios studio home homes homestay luxe luxury " +
+    "premier premium boutique express select super collection golf course road rd sector sec phase city center centre " +
+    "gurugram gurgaon pune hyderabad bangalore bengaluru vizag visakhapatnam india").split(" "));
+  const normName = (s) => String(s == null ? "" : s).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
+  /** Distinctive words of a hotel name (e.g. "Bed & Oats Luxe Stay @GolfCourse" -> ["oats","golfcourse"]). */
+  A.nameTokens = (name) => [...new Set(normName(name).split(" ").filter((w) => w && !NAME_STOP.has(w) && (w.length >= 3 || /^\d{2,}$/.test(w))))];
+  A.GENERIC_TITLE_RX = /^\s*(?:book cheap flights|goibibo|makemytrip|mmt)\b|^\s*$/i;
+  /** Page header (title, h1, top of the page) mentions at least one distinctive word of the name. */
+  A.pageShowsHotel = (name, frame) => {
+    const tokens = A.nameTokens(name);
+    if (!tokens.length) return true;
+    const hay = " " + normName([(frame && frame.title) || "", (frame && frame.h1) || "", String((frame && frame.text) || "").slice(0, 1500)].join(" ")) + " ";
+    return tokens.some((t) => hay.includes(" " + t + " "));
+  };
+  /** OTA hotel page that never named a hotel: a dead/removed listing, not a sold-out night. */
+  A.isDeadListing = (site, frame) => (site === "goibibo" || site === "makemytrip") &&
+    !String((frame && frame.h1) || "").trim() && A.GENERIC_TITLE_RX.test(String((frame && frame.title) || ""));
 
   // Same sold-out test the popup uses.
   A.SOLD_OUT_RX = /sold\s*out|not\s*available|no\s*rooms|unavailable|out of stock/i;
@@ -191,7 +332,17 @@
 
     // Not bookable tonight (the site then advertises OTHER dates' prices): record as sold out,
     // never as a price.
-    const notAvailable = Parse.isNotAvailable(text, item.site);
+    // MakeMyTrip sends a hotel-details link to the city search results when the hotel has no
+    // room that night (seen live 10 Dec 2026, Bloom HSR Sector 3; Goibibo said "Sold Out" for the
+    // same night). Decide that from the URL, never from "Sold Out" text of OTHER hotels in the list.
+    const redirectedToListing = item.site === "makemytrip" && /\/hotel-details/i.test(String(item.url || "")) &&
+      /\/hotel-listing/i.test(String((frame && frame.url) || ""));
+    if (!redirectedToListing && A.isSearchResultsPage(frame && frame.url, item.site)) return { ok: false, reason: "wrong_page" };
+    if (!redirectedToListing && item.site !== "housr") {
+      if (A.isDeadListing(item.site, frame)) return { ok: false, reason: "listing_unavailable" };
+      if (item.kind === "comp" && !A.pageShowsHotel(item.competitor || item.property, frame)) return { ok: false, reason: "wrong_hotel" };
+    }
+    const notAvailable = redirectedToListing || Parse.isNotAvailable(text, item.site);
     let d;
     if (notAvailable) d = {};
     else if (A.REVIEW_SITES.includes(item.site)) {
@@ -200,11 +351,17 @@
       if (!review) return { ok: false, reason: (frame && frame.review && frame.review.reason) || "review_not_reached" };
       d = review;
     } else d = Parse.extract(text, item.site);
-    if (item.site !== "housr" && !notAvailable && !d.from_offer && !d.from_review && d.final != null && !/Total Amount to be paid|Amount Payable/i.test(text)) {
+    if (!notAvailable && !d.from_offer && !d.from_review && d.final != null &&
+        (item.site === "housr" || !/Total Amount to be paid|Amount Payable/i.test(text))) {
       // A number found by the loose review-page patterns on a hotel page is not trustworthy.
+      // On letsbook.me only a complete rate-plan block (price + taxes + total that add up) counts.
       return { ok: false, reason: "no_price" };
     }
-    const soldOut = notAvailable || (d.final == null && A.SOLD_OUT_RX.test(text));
+    // Sold out only from an explicit "this hotel is not bookable tonight" signal (Parse.isNotAvailable
+    // or the MakeMyTrip redirect). Loose words anywhere on the page ("Breakfast not available",
+    // one Suite plan "Sold Out", other hotels in a list) must never mark the night sold out:
+    // that page is a failure and gets retried.
+    const soldOut = notAvailable;
     if (d.final == null && !soldOut) return { ok: false, reason: "no_price" };
 
     const r = {
@@ -268,8 +425,45 @@
   // ---------------------------------------------------------------------------
   A.itemKey = (property, site) => `${property}|${site}`;
 
-  A.buildItems = (properties) => {
+  // Competitors (comp sets) are read on MakeMyTrip and Goibibo only.
+  A.COMP_SITES = ["makemytrip", "goibibo"];
+  A.COMP_HOSTS = { makemytrip: /(^|\.)makemytrip\.com$/i, goibibo: /(^|\.)goibibo\.com$/i };
+  A.compKey = (compId, site) => `comp|${compId}|${site}`;
+  // Fields a competitor item carries through the queue and retries.
+  A.COMP_FIELDS = ["kind", "comp_id", "comp_set_id", "competitor"];
+
+  /** Work items for one competitor (only valid https links on the right OTA). */
+  A.compItems = (c) => {
+    const out = [];
+    if (!c || c.is_active === false || !c.comp_id || !c.competitor) return out;
+    for (const site of A.COMP_SITES) {
+      const url = String(c[site + "_url"] || "").trim();
+      if (!url) continue;
+      let u;
+      try { u = new URL(url); } catch (e) { continue; }
+      if (u.protocol !== "https:" || !A.COMP_HOSTS[site].test(u.hostname)) continue;
+      out.push({ key: A.compKey(c.comp_id, site), kind: "comp", comp_id: c.comp_id, comp_set_id: c.comp_set_id || "",
+        competitor: c.competitor, property: c.competitor, city: c.city || "", site, url });
+    }
+    return out;
+  };
+
+  /**
+   * Housr properties in order; each property's competitors come straight after it, so a
+   * competitor's price is read within minutes of Housr's. A comp set shared by two Housr
+   * properties is read once (after the first). Competitors whose comp set has no active
+   * Housr property in the list are read at the end.
+   */
+  A.buildItems = (properties, comps) => {
     const items = [];
+    const competitors = (comps && Array.isArray(comps.competitors)) ? comps.competitors : [];
+    const rules = (comps && Array.isArray(comps.rules)) ? comps.rules : [];
+    const setsDone = new Set();
+    const addSet = (setId) => {
+      if (!setId || setsDone.has(setId)) return;
+      setsDone.add(setId);
+      for (const c of competitors) if (c && c.comp_set_id === setId) items.push(...A.compItems(c));
+    };
     for (const p of properties || []) {
       if (!p || !p.is_active || !p.property_name) continue;
       for (const site of A.SITES) {
@@ -278,9 +472,38 @@
         try { new URL(url); } catch (e) { continue; }
         items.push({ key: A.itemKey(p.property_name, site), property: p.property_name, city: p.city || "", site, url });
       }
+      for (const r of rules) if (r && r.housr_property === p.property_name) addSet(r.comp_set_id);
     }
+    for (const c of competitors) if (c) addSet(c.comp_set_id);
     return items;
   };
+
+  /** Competitor price row for the Apps Script "saveCompPrice" action (price + rating from one page). */
+  A.buildCompPayload = (token, item, price, rating, dates, runId) => ({
+    token,
+    action: "saveCompPrice",
+    run_id: runId == null ? "" : String(runId),
+    checkin: dates.checkin,
+    checkout: dates.checkout,
+    comp_id: item.comp_id,
+    comp_set_id: item.comp_set_id || "",
+    competitor: item.competitor,
+    city: item.city || "",
+    site: item.site,
+    listed: price.listed ?? null,
+    property_discount: price.property_discount ?? null,
+    after_discount: price.after_discount ?? null,
+    coupon_name: price.coupon_name || "",
+    coupon_amount: price.coupon_amount ?? null,
+    taxes: price.taxes ?? null,
+    final: price.final ?? null,
+    sold_out: price.sold_out === "YES" ? "YES" : "NO",
+    rating: rating && rating.rating != null ? rating.rating : null,
+    scale: rating && rating.scale ? rating.scale : 5,
+    ratings_count: rating && rating.ratings_count != null ? rating.ratings_count : null,
+    reviews_count: rating && rating.reviews_count != null ? rating.reviews_count : null,
+    logged_in: price.logged_in || ""
+  });
 
   // ---------------------------------------------------------------------------
   // Retry decisions
@@ -289,6 +512,7 @@
   A.recordResult = (prev, { ok, reason, nowMs, action, policy }) => {
     const attempts = ((prev && prev.attempts) || 0) + 1;
     const base = { property: prev.property, city: prev.city, site: prev.site, url: prev.url, attempts, at: nowMs };
+    for (const k of A.COMP_FIELDS) if (prev[k] !== undefined) base[k] = prev[k];
     if (ok) return { ...base, status: "ok", reason: action || "saved", retryAt: null };
     if (A.NO_RETRY_REASONS.includes(reason)) return { ...base, status: "failed", reason, retryAt: null };
     const retriesUsed = attempts - 1;
@@ -300,11 +524,18 @@
     return { ...base, status: "failed", reason, retryAt: null };
   };
 
-  A.dueRetries = (items, nowMs) =>
+  /** Every item waiting for a retry, oldest retry time first, as work items carrying retryAt. */
+  A.pendingRetries = (items) =>
     Object.entries(items || {})
-      .filter(([, s]) => s && s.status === "retry" && s.retryAt != null && s.retryAt <= nowMs)
+      .filter(([, s]) => s && s.status === "retry" && s.retryAt != null)
       .sort((a, b) => a[1].retryAt - b[1].retryAt)
-      .map(([key, s]) => ({ key, property: s.property, city: s.city, site: s.site, url: s.url }));
+      .map(([key, s]) => {
+        const it = { key, property: s.property, city: s.city, site: s.site, url: s.url, retryAt: s.retryAt };
+        for (const k of A.COMP_FIELDS) if (s[k] !== undefined) it[k] = s[k];
+        return it;
+      });
+
+  A.dueRetries = (items, nowMs) => A.pendingRetries(items).filter((it) => it.retryAt <= nowMs);
 
   A.nextRetryAt = (items) => {
     let best = null;
@@ -316,12 +547,6 @@
     !lastRunStartMs || nowMs - lastRunStartMs >= A.FULL_RUN_MINUTES * 60000;
 
   A.lockIsStale = (lock, nowMs) => !lock || !lock.heartbeat || nowMs - lock.heartbeat > A.LOCK_STALE_MS;
-
-  A.randomGapMs = (rand, policy) => {
-    const min = policy && policy.gapMinMs != null ? policy.gapMinMs : A.GAP_MIN_MS;
-    const max = policy && policy.gapMaxMs != null ? policy.gapMaxMs : A.GAP_MAX_MS;
-    return min + Math.floor((rand == null ? Math.random() : rand) * (max - min + 1));
-  };
 
   /** Retry/pace settings for the window containing nowMs (defaults outside windows). */
   A.policyAt = (nowMs) => {
@@ -352,7 +577,7 @@
   A.REVIEW_SITES = [];
 
   /** Failures that retrying cannot fix. */
-  A.NO_RETRY_REASONS = ["needs_booking_link", "bad_url", "settings_missing"];
+  A.NO_RETRY_REASONS = ["needs_booking_link", "bad_url", "settings_missing", "wrong_hotel"];
 
   /** housrstays.com pages are brochures without prices; Housr prices need the letsbook.me booking link. */
   A.needsBookingLink = (item) => {
@@ -360,7 +585,12 @@
     try { return /(^|\.)housrstays\.com$/i.test(new URL(item.url).hostname); } catch (e) { return false; }
   };
 
-  A.processItem = async (item, deps) => {
+  /**
+   * Load one page and turn it into sheet rows, WITHOUT saving them.
+   * Returns { ok: false, reason } or { ok: true, action, saves: [{ id, payload, bestEffort }] }.
+   * The run hands `saves` to the outbox (sent in the background); processItem saves them inline.
+   */
+  A.captureItem = async (item, deps) => {
     const { Parse, dates } = deps;
     if (A.needsBookingLink(item)) return { ok: false, reason: "needs_booking_link" };
     let pageUrl;
@@ -379,12 +609,102 @@
     const dateProblem = A.verifyFinalUrlDates(checkedUrl, dates, Parse.parseDates);
     if (dateProblem) return { ok: false, reason: dateProblem };
 
-    const saved = await A.postCapture(deps.fetch, deps.postUrl, cap.payload);
+    // One id per run + link + night: if a save reached the sheet but its reply was lost, the
+    // retry is recognised by the sheet and not written twice.
+    const captureId = A.captureId(deps.runId, item, dates);
+
+    if (item.kind === "comp") {
+      // Competitor: price and rating go to Comp_Raw only (never the Housr Raw/Summary/Reviews sheets).
+      const rating = Parse.extractReviews(frame.text || "", item.site);
+      const payload = { ...A.buildCompPayload(deps.token, item, cap.payload, rating, dates, deps.runId), capture_id: captureId };
+      return { ok: true, action: A.saveAction(payload), saves: [{ id: captureId, payload, bestEffort: false }] };
+    }
+    const payload = { ...cap.payload, capture_id: captureId };
+    const saves = [{ id: captureId, payload, bestEffort: false }];
     // Reviews are best-effort: they never change the price result.
-    if (saved.ok && cap.reviews) {
-      try { await A.postCapture(deps.fetch, deps.postUrl, cap.reviews, { attempts: 1 }); } catch (e) { /* ignore */ }
+    if (cap.reviews) saves.push({ id: captureId + "|reviews", payload: cap.reviews, bestEffort: true });
+    return { ok: true, action: A.saveAction(payload), saves };
+  };
+
+  /** Load, read and save one item inline (the run itself uses captureItem + the outbox). */
+  A.processItem = async (item, deps) => {
+    const cap = await A.captureItem(item, deps);
+    if (!cap.ok) return cap;
+    const [main, ...extra] = cap.saves;
+    const saved = await A.postCapture(deps.fetch, deps.postUrl, main.payload);
+    if (!saved.ok) return { ok: false, reason: saved.reason };
+    for (const x of extra) {
+      try { await A.postCapture(deps.fetch, deps.postUrl, x.payload, { attempts: 1 }); } catch (e) { /* best-effort */ }
     }
     return saved;
+  };
+
+  // ---------------------------------------------------------------------------
+  // Outbox: captured rows waiting to be written to the sheet.
+  // Saving takes 2-3 s per row (Apps Script). The run puts rows here and loads the next page;
+  // rows are sent while the sites rest between pages. The outbox lives in chrome.storage, so a
+  // worker restart loses nothing, and every row carries a capture_id, so re-sending a row whose
+  // reply was lost never writes it twice.
+  // Entry: { id, key, runId, payload, bestEffort, attempts, nextAt, queuedAt }
+  // ---------------------------------------------------------------------------
+  A.OUTBOX_BACKOFF_MS = [60000, 120000, 300000, 600000, 900000];
+  A.OUTBOX_MAX_ATTEMPTS = 6;          // network/5xx failures: try for ~35 min, then give up
+  A.OUTBOX_MAX_DELAY_MS = 60000;      // a row never waits longer than this behind page loads
+  A.SAVE_BUDGET_MS = 4000;           // a row is only started if a site rest has at least this long left
+
+  /** "sold_out" or "saved": what the item shows once its row is captured. */
+  A.saveAction = (payload) => (payload && payload.sold_out === "YES" ? "sold_out" : "saved");
+
+  /** Add rows for `key` (replacing rows with the same id), oldest first. */
+  A.outboxAdd = (outbox, saves, { key, runId, nowMs }) => {
+    const ids = new Set(saves.map((x) => x.id));
+    const kept = (outbox || []).filter((e) => !ids.has(e.id));
+    return kept.concat(saves.map((x) => ({ id: x.id, key, runId, payload: x.payload, bestEffort: !!x.bestEffort, attempts: 0, nextAt: nowMs, queuedAt: nowMs })));
+  };
+
+  /** The oldest row that may be sent now, or null. */
+  A.outboxNext = (outbox, nowMs) => (outbox || []).find((e) => e.nextAt <= nowMs) || null;
+
+  /** True when a row has waited longer than OUTBOX_MAX_DELAY_MS and must go before the next page. */
+  A.outboxOverdue = (outbox, nowMs) => (outbox || []).some((e) => e.nextAt <= nowMs && nowMs - e.queuedAt >= A.OUTBOX_MAX_DELAY_MS);
+
+  /**
+   * Outbox after sending row `id` with `result` (from postCapture).
+   * Returns { outbox, done } where done = { entry, ok, action } once the row is finished
+   * (saved, rejected by the sheet, or out of attempts) and null while it waits for another try.
+   */
+  A.outboxAfterSend = (outbox, id, result, nowMs) => {
+    const list = outbox || [];
+    const entry = list.find((e) => e.id === id);
+    if (!entry) return { outbox: list, done: null };
+    let rest = list.filter((e) => e.id !== id);
+    if (result.ok) return { outbox: rest, done: { entry, ok: true, action: result.action } };
+    const attempts = entry.attempts + 1;
+    if (result.transient && !entry.bestEffort && attempts < A.OUTBOX_MAX_ATTEMPTS) {
+      const wait = A.OUTBOX_BACKOFF_MS[Math.min(attempts - 1, A.OUTBOX_BACKOFF_MS.length - 1)];
+      return { outbox: rest.concat({ ...entry, attempts, nextAt: nowMs + wait }), done: null };
+    }
+    // Finished without saving. A price that could not be saved takes its reviews row with it.
+    if (!entry.bestEffort) rest = rest.filter((e) => !(e.bestEffort && e.key === entry.key && e.runId === entry.runId));
+    return { outbox: rest, done: { entry, ok: false } };
+  };
+
+  /**
+   * Items after a row is finished. Only the price row of the current run changes its item:
+   * saved -> the item shows the sheet's action; not saved -> the item fails as save_failed and is
+   * retried like any failed page (the failed save replaces the capture as that attempt's result).
+   */
+  A.applySaveResult = (state, done, nowMs) => {
+    const items = state.items || {};
+    if (!done || done.entry.bestEffort || done.entry.runId !== state.lastRunStart) return items;
+    const cur = items[done.entry.key];
+    if (!cur) return items;
+    if (done.ok) return { ...items, [done.entry.key]: { ...cur, reason: done.action } };
+    const prev = { ...cur, attempts: Math.max(0, (cur.attempts || 1) - 1) };
+    let rec = A.recordResult(prev, { ok: false, reason: "save_failed", nowMs, policy: A.policyAt(nowMs) });
+    rec = A.limitRetryToWindow(rec, nowMs);
+    if (!state.enabled && rec.status === "retry") rec = { ...rec, status: "failed", retryAt: null };
+    return { ...items, [done.entry.key]: { ...rec, checkin: cur.checkin } };
   };
 
   // ---------------------------------------------------------------------------
@@ -443,8 +763,27 @@
         return { ok: true, action: payload.sold_out === "YES" ? "sold_out" : (out.action || "saved") };
       }, opts);
     } catch (e) {
-      return { ok: false, reason: "save_failed" };
+      // transient: network / 5xx / 429 that outlasted the quick retries (worth trying again later)
+      return { ok: false, reason: "save_failed", transient: !!(e && e.transient) };
     }
+  };
+
+  /** Comp sets ({competitors, rules}) from the sheet. */
+  A.fetchCompSets = async (fetchFn, url, token, opts = {}) => {
+    const u = new URL(url);
+    u.searchParams.set("action", "compSets");
+    u.searchParams.set("token", token);
+    return A.withRetries(async () => {
+      let res;
+      try { res = await A.fetchWithTimeout(fetchFn, u.toString(), { redirect: "follow" }, opts.timeoutMs); }
+      catch (e) { throw transient("compSets network: " + (e && e.message)); }
+      if (res.status >= 500 || res.status === 429) throw transient("compSets HTTP " + res.status);
+      if (!res.ok) throw new Error("compSets HTTP " + res.status);
+      let out;
+      try { out = JSON.parse(await res.text()); } catch (e) { throw transient("compSets: bad JSON"); }
+      if (!out || !out.ok || !out.data || !Array.isArray(out.data.competitors)) throw new Error("compSets: " + ((out && out.error) || "bad response"));
+      return { competitors: out.data.competitors, rules: Array.isArray(out.data.rules) ? out.data.rules : [] };
+    }, opts);
   };
 
   A.fetchProperties = async (fetchFn, url, token, opts = {}) => {

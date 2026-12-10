@@ -71,14 +71,19 @@ test('captcha twice at 1 PM: retried every 10 minutes and then saved', async () 
   assert.ok(a[0].at >= DAY(13, 20) && a[0].at < DAY(13, 40), `saved at ${istHHMM(a[0].at)}`);
 });
 
-test('captcha forever: 6 retries, gives up cleanly, nothing after 4 PM', async () => {
+test('captcha forever: site paused 15 min after every captcha, gives up cleanly, nothing after 4 PM', async () => {
   const sim = createSim({ start: DAY(12, 59), properties: PROPS, siteBehaviour: (site) => (site === 'goibibo' ? 'captcha' : 'ok') });
   await sim.runUntil(DAY(18, 0));
   const opens = sim.events.filter((e) => e.type === 'open' && e.site === 'goibibo');
-  assert.equal(opens.length, 2 * 7, 'two goibibo links × (1 try + 6 retries)');
+  assert.ok(opens.length >= 10 && opens.length <= 2 * 7, `two goibibo links × at most (1 try + 6 retries), got ${opens.length}`);
+  for (let i = 1; i < opens.length; i++) {
+    assert.ok(opens[i].at - opens[i - 1].at >= 15 * 60000, `goibibo hit again ${Math.round((opens[i].at - opens[i - 1].at) / 60000)} min after a captcha`);
+  }
+  // Other sites keep working while Goibibo is paused.
+  assert.equal(sim.posts.filter((p) => p.site === 'makemytrip').length, 2);
   assert.ok(opens.every((e) => e.at < DAY(16)), 'no attempts after 4 PM');
   assert.equal(items(sim)['Prop A|goibibo'].status, 'failed');
-  assert.equal(items(sim)['Prop A|goibibo'].reason, 'captcha');
+  assert.match(items(sim)['Prop A|goibibo'].reason, /^captcha/);
   assert.equal(sim.posts.filter((p) => p.site === 'goibibo').length, 0, 'never saves a captcha page');
 });
 
@@ -102,6 +107,15 @@ test('saving hits two network errors: price still saved, exactly once', async ()
   await sim.runUntil(DAY(13, 45));
   assert.equal(sim.posts.length, SAVABLE);
   assert.equal(new Set(sim.posts.map((p) => p.property + p.site)).size, SAVABLE);
+});
+
+test('every save carries a capture_id: run + link + night, unique per link in a run', async () => {
+  const sim = createSim({ start: DAY(12, 59), properties: PROPS });
+  await sim.runUntil(DAY(13, 45));
+  const prices = sim.posts.filter((p) => !p.action);
+  assert.equal(prices.length, SAVABLE);
+  for (const p of prices) assert.match(p.capture_id, new RegExp(`^\d+\|${p.property}\|${p.site}\|2026-12-08$`));
+  assert.equal(new Set(prices.map((p) => p.capture_id)).size, SAVABLE);
 });
 
 test('sheet rejects saves: marked save_failed, retried, never crashes', async () => {
@@ -176,7 +190,8 @@ test('switched off: no runs at all; Run now during a run is refused politely', a
   assert.equal(off.posts.length, 0);
 
   const busy = createSim({ start: DAY(12, 59), properties: PROPS });
-  await busy.runUntil(DAY(13, 1));
+  await busy.runUntil(DAY(13, 0) + 5000);
+  assert.ok(busy.state().queue.length > 0, 'the 1 PM run is still going');
   const r = await busy.send({ type: 'auto:runNow' });
   assert.equal(r.ok, false); assert.match(r.error, /already in progress/);
 });
@@ -224,4 +239,144 @@ test('reviews: if the sheet rejects review saves, prices are still saved and not
   const realPosts = sim.posts;
   await sim.runUntil(DAY(13, 45));
   assert.equal(realPosts.filter((p) => !p.action).length, SAVABLE);
+});
+
+// ---------------------------------------------------------------------------
+// Smart scheduler, background saving (outbox) and the in-page ready reader
+// ---------------------------------------------------------------------------
+const MANY = Array.from({ length: 8 }, (_, i) => ({
+  property_name: `Prop ${i}`, city: 'Pune', is_active: true, housr_url: `https://letsbook.me/booking/p${i}`,
+  makemytrip_url: `https://www.makemytrip.com/hotels/hotel-details/?hotelId=${100 + i}&city=CTPNQ`,
+  goibibo_url: `https://www.goibibo.com/hotels/prop-${i}-hotel-in-pune-${200 + i}/`
+}));
+
+test('pace: one tab at a time, every site rests its own gap, sites fill each other\'s rests', async () => {
+  const sim = createSim({ start: DAY(12, 59), properties: MANY });
+  await sim.runUntil(DAY(14, 0));
+  assert.equal(sim.posts.length, MANY.length * 3);
+  const ev = sim.events.filter((e) => e.type === 'open' || e.type === 'read-done');
+  const opens = ev.filter((e) => e.type === 'open');
+  for (let i = 1; i < ev.length; i++) assert.notEqual(ev[i].type, ev[i - 1].type, 'a page is read before the next one opens');
+  const lastDone = {};
+  ev.forEach((e, i) => {
+    if (e.type === 'read-done') { lastDone[ev[i - 1].site] = e.at; return; }
+    const min = { housr: 3000, makemytrip: 12000, goibibo: 24000 }[e.site];   // 1 PM: MMT 12-25 s, Goibibo x2, Housr 3-5 s
+    if (lastDone[e.site] != null) assert.ok(e.at - lastDone[e.site] >= min, `${e.site} rested only ${(e.at - lastDone[e.site]) / 1000}s`);
+  });
+  const span = opens.at(-1).at - opens[0].at;
+  const oldSpan = (opens.length - 1) * 18500;              // old loop: one 12-25 s gap after every page
+  assert.ok(span < oldSpan * 0.75, `run took ${Math.round(span / 1000)}s, old loop ~${Math.round(oldSpan / 1000)}s`);
+  assert.equal(sim.state().outbox.length, 0, 'every row sent');
+  assert.ok(Object.values(items(sim)).every((v) => v.status === 'ok' && v.reason === 'appended'), 'items show what the sheet did');
+});
+
+test('ready reader: a price drawn 9 s after load is waited for and read correctly', async () => {
+  const sim = createSim({ start: DAY(12, 59), properties: PROPS, siteBehaviour: (site) => (site === 'goibibo' ? 'late-price' : 'ok') });
+  await sim.runUntil(DAY(13, 45));
+  assert.equal(sim.posts.length, SAVABLE);
+  const gi = sim.posts.filter((p) => p.site === 'goibibo');
+  assert.ok(gi.length === 2 && gi.every((p) => p.final === 1994 && p.sold_out === 'NO'), JSON.stringify(gi.map((p) => p.final)));
+  const ev = sim.events;
+  ev.forEach((e, i) => {
+    if (e.type === 'open' && e.site === 'goibibo') {
+      const done = ev.slice(i).find((x) => x.type === 'read-done');
+      assert.equal(done.state, 'ready');
+      assert.ok(done.at - e.at >= 9000 && done.at - e.at <= 9000 + 1000 + 600, `read after ${(done.at - e.at) / 1000}s`);
+    }
+  });
+});
+
+test('ready reader: a fast page is read about 1 s after load (no fixed 4 s settle)', async () => {
+  const sim = createSim({ start: DAY(12, 59), properties: PROPS });
+  await sim.runUntil(DAY(13, 45));
+  const ev = sim.events;
+  ev.forEach((e, i) => {
+    if (e.type !== 'open') return;
+    const done = ev.slice(i).find((x) => x.type === 'read-done');
+    assert.ok(done.at - e.at <= 1500, `read after ${(done.at - e.at) / 1000}s`);
+  });
+});
+
+test('outbox: sheet unreachable for a while: pages keep loading, rows are sent later, each exactly once', async () => {
+  const sim = createSim({ start: DAY(12, 59), properties: PROPS, sheet: { postDownUntil: DAY(13, 8) } });
+  await sim.runUntil(DAY(13, 2));
+  assert.ok(sim.state().outbox.length > 0, 'rows wait in the outbox');
+  assert.equal(sim.posts.length, 0);
+  await sim.runUntil(DAY(13, 50));
+  const opens = sim.events.filter((e) => e.type === 'open');
+  assert.equal(opens.length, SAVABLE, 'every page loaded once, none reloaded because of the sheet');
+  assert.ok(opens.at(-1).at < sim.posts[0].at, 'page loads were not held up by the sheet');
+  assert.equal(sim.posts.length, SAVABLE);
+  assert.equal(new Set(sim.posts.map((p) => p.capture_id)).size, SAVABLE, 'no duplicate rows');
+  assert.equal(sim.state().outbox.length, 0);
+  assert.ok(Object.values(items(sim)).filter((v) => v.status === 'ok').every((v) => v.reason === 'appended'));
+});
+
+test('outbox: sheet down for good: items end as save_failed and are retried by the run, never duplicated', async () => {
+  const sim = createSim({ start: DAY(12, 59), properties: PROPS, sheet: { failPostTimes: 1e9 } });
+  await sim.runUntil(DAY(16, 30));
+  assert.equal(sim.posts.length, 0);
+  const savable = Object.values(items(sim)).filter((v) => v.reason !== 'needs_booking_link');
+  assert.equal(savable.length, SAVABLE);
+  assert.ok(savable.every((v) => v.status === 'failed' && /save_failed/.test(v.reason)), JSON.stringify(savable.map((v) => v.status + ':' + v.reason)));
+  assert.equal(sim.state().outbox.length, 0, 'nothing left behind');
+  const after4 = sim.events.filter((e) => e.type === 'open' && e.at >= DAY(16, 0));
+  assert.equal(after4.length, 0, 'no page after 4 PM');
+});
+
+test('outbox: worker restarts with unsent rows: they are sent after the restart, exactly once', async () => {
+  const sim = createSim({ start: DAY(12, 59), properties: PROPS, sheet: { failPostTimes: 6 } });
+  await sim.runUntil(DAY(13, 0) + 40000);
+  const waiting = sim.state().outbox.length;
+  assert.ok(waiting > 0, 'rows were waiting when the worker died');
+  await sim.restartWorker();
+  await sim.runUntil(DAY(13, 50));
+  assert.equal(sim.posts.length, SAVABLE);
+  assert.equal(new Set(sim.posts.map((p) => p.capture_id)).size, SAVABLE);
+  assert.equal(sim.state().outbox.length, 0);
+  assert.equal(sim.tabs.size, 0);
+});
+
+test('ready reader: a page that redirects while being read is read again, not counted as a block', async () => {
+  const sim = createSim({ start: DAY(12, 59), properties: PROPS, siteBehaviour: (site) => (site === 'makemytrip' ? 'navigates' : 'ok') });
+  await sim.runUntil(DAY(13, 45));
+  assert.equal(sim.events.filter((e) => e.type === 'navigated').length, 2);
+  assert.equal(sim.posts.length, SAVABLE);
+  assert.deepEqual(sim.state().siteCooldown || {}, {}, 'no site paused');
+});
+
+test('ready reader: a page we cannot read at all is a block: the site pauses, the others carry on', async () => {
+  const sim = createSim({ start: DAY(12, 59), properties: PROPS, siteBehaviour: (site, u, now) => (site === 'makemytrip' && now < DAY(13, 20) ? 'error-page' : 'ok') });
+  await sim.runUntil(DAY(14, 30));
+  assert.equal(items(sim)['Prop A|makemytrip'].status, 'ok', 'saved once the site recovered');
+  assert.equal(sim.posts.length, SAVABLE);
+  assert.ok(sim.posts.filter((p) => p.site !== 'makemytrip').every((p) => p.at < DAY(13, 10)), 'other sites were not held up');
+});
+
+// Goibibo soft block, seen live on 10 Dec 2026: every hotel page came back as an empty "removed" page.
+const GI_MANY = Array.from({ length: 6 }, (_, i) => ({
+  property_name: `GI ${i}`, city: 'Pune', is_active: true, housr_url: '', makemytrip_url: '',
+  goibibo_url: `https://www.goibibo.com/hotels/gi-${i}-hotel-in-pune-${300 + i}/`
+}));
+
+test('soft block: 3 empty pages in a row pause the site (no hammering), then everything is saved', async () => {
+  const until = DAY(13, 10);
+  const sim = createSim({ start: DAY(12, 59), properties: GI_MANY, siteBehaviour: (site, u, now) => (site === 'goibibo' && now < until ? 'dead' : 'ok') });
+  await sim.runUntil(DAY(14, 30));
+  const opens = sim.events.filter((e) => e.type === 'open');
+  const during = opens.filter((e) => e.at < DAY(13, 0) + 16 * 60000);
+  assert.equal(during.length, 3, `only 3 pages loaded before the pause, got ${during.length}`);
+  assert.ok(Object.values(sim.state().items).every((v) => v.status === 'ok'), JSON.stringify(Object.values(sim.state().items).map((v) => v.status + ':' + v.reason)));
+  assert.equal(sim.posts.length, GI_MANY.length, 'every hotel saved once the site recovered');
+  assert.equal(new Set(sim.posts.map((p) => p.capture_id)).size, GI_MANY.length);
+  assert.equal(sim.posts.filter((p) => p.sold_out === 'YES').length, 0, 'empty pages are never saved as sold out');
+});
+
+test('one genuinely dead link: marked "listing not found", no pause for the other hotels', async () => {
+  const sim = createSim({ start: DAY(12, 59), properties: GI_MANY, siteBehaviour: (site, u) => (site === 'goibibo' && /gi-2-/.test(u.pathname) ? 'dead' : 'ok') });
+  await sim.runUntil(DAY(13, 20));
+  assert.equal(items(sim)['GI 2|goibibo'].reason, 'listing_unavailable');
+  assert.equal(sim.posts.length, GI_MANY.length - 1);
+  assert.ok(sim.posts.every((p) => p.at < DAY(13, 10)), 'the others were not held up');
+  assert.deepEqual(sim.state().siteCooldown || {}, {}, 'no site pause');
 });
