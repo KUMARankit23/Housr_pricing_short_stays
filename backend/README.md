@@ -9,14 +9,15 @@ Browser ──/api──► Dashboard (Vercel) ──rewrite──► Backend (V
 
 ## Sign-in
 
-1. Phone number + password (checked against an scrypt hash).
-2. A 6-digit code from an authenticator app (TOTP, RFC 6238). No SMS provider needed.
-3. The server sets a signed `housr_session` cookie: HttpOnly, SameSite=Lax, Secure in production.
+1. ID + password, one step. The ID is any username, email or phone number (case and spaces
+   are ignored); the password is checked against an scrypt hash. 10 failed attempts per
+   15 minutes per IP, then `429`.
+2. The server sets a signed `housr_session` cookie: HttpOnly, SameSite=Lax, Secure in production.
    Sessions end after 8 hours idle or 7 days total. There is no database: rotating
    `AUTH_SESSION_SECRET` signs everyone out.
 
 Every `/api` route needs a session except `GET /api/health`, `POST /api/auth/login`,
-`POST /api/auth/verify` and `POST /api/auth/logout`. All `POST/PUT/DELETE` requests must
+and `POST /api/auth/logout`. All `POST/PUT/DELETE` requests must
 send `X-Requested-With: housr-dashboard` (CSRF protection); the dashboard does this for you.
 
 ## Local development
@@ -25,7 +26,7 @@ send `X-Requested-With: housr-dashboard` (CSRF protection); the dashboard does t
 cd backend
 npm install
 cp .env.example .env      # then fill in APPS_SCRIPT_URL and APPS_SCRIPT_TOKEN
-npm run auth:setup        # sets phone, password and authenticator secret in .env
+npm run auth:setup        # sets AUTH_USER_ID, AUTH_PASSWORD_HASH and AUTH_SESSION_SECRET in .env
 npm run dev               # http://localhost:3001
 ```
 
@@ -39,8 +40,8 @@ npm run test:coverage  # same, with per-file line / branch / function coverage
 npm run test:load      # autocannon load + memory soak (~5 min, not part of npm test)
 ```
 
-Covers TOTP (RFC 6238 vectors), signed tokens, password hashing, every validator,
-deny-by-default (401 on every protected route), the full sign-in flow, code replay and
+Covers signed tokens, password hashing, every validator,
+deny-by-default (401 on every protected route), the full sign-in flow and
 lockout, session expiry, CSRF, CORS, rate limits, injection / pollution / XSS / traversal
 attempts, Apps Script outages and garbage replies, and the read cache. Apps Script is
 stubbed, so tests need no network or secrets.
@@ -59,10 +60,9 @@ stubbed, so tests need no network or secrets.
 | Method | Path | Auth | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/health` | public | `200 {ok:true}` when configured, `503` otherwise |
-| POST | `/api/auth/login` | public | `{phone, password}` → `{challenge_id}` |
-| POST | `/api/auth/verify` | public | `{challenge_id, code}` → sets session cookie |
+| POST | `/api/auth/login` | public | `{user_id, password}` → sets session cookie. `400` empty, `401` wrong, `429` too many |
 | POST | `/api/auth/logout` | public | clears the cookie |
-| GET | `/api/auth/me` | session | `{phone, created_at}` |
+| GET | `/api/auth/me` | session | `{user_id, created_at}` |
 | GET | `/api/properties` | session | Property_Master rows |
 | GET | `/api/pricing` | session | filters: `property, city, site, fromDate, toDate, limit` |
 | GET | `/api/trends` | session | `property` and `site` required, optional `days` |

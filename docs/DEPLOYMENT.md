@@ -1,54 +1,150 @@
-# Deployment
+# Deployment and daily running
 
-Two Vercel projects deploy from this repository's `main` branch.
+Everything here runs on free tiers:
 
-| Vercel project | Root Directory | Serves |
+| Part | Where it runs | Cost |
 | --- | --- | --- |
-| `housr-pricing-dashboard` | `dashboard` | The React app (Vite). `vercel.json` rewrites `/api/*` to the backend. |
-| `housr-pricing-backend` | `backend` | The Express API (`server.js`). |
+| Dashboard (website) | Vercel project `dashboard` | Free (Hobby plan) |
+| Backend (API, sign-in) | Vercel project `backend` | Free (Hobby plan) |
+| Data | Google Sheets + Apps Script web app | Free |
+| Price capture | Chrome extension on your own computer | Free |
 
-The browser only talks to the dashboard domain. `/api/*` is proxied to the backend's
-production domain, which is set in `dashboard/vercel.json`. Because of that proxy, the
-session cookie is first-party. If the backend's production domain changes, update that line.
+```
+Chrome extension (your PC) ──► Apps Script ──► Google Sheet
+Anyone with the link ──► Dashboard (Vercel) ──/api──► Backend (Vercel) ──► Apps Script
+```
 
-## One-time setup
+The dashboard is public on the internet. Anyone with the link sees the sign-in page. After
+signing in with the shared **ID + password**, they see all the data. There is no authenticator
+code.
 
-### 1. Backend project: environment variables (Production)
+> **Vercel Hobby is for personal, non-commercial use** (Vercel's terms). If your company needs
+> this to stay strictly within those terms, upgrade the Vercel team to Pro, or check with Vercel.
+
+## Live addresses
+
+- Dashboard: https://dashboard-chi-sepia-16.vercel.app
+- Health check: https://dashboard-chi-sepia-16.vercel.app/api/health should show `{"ok":true,...}`
+
+To add a nicer name, open the `dashboard` project in Vercel → Settings → Domains → Add.
+
+## How the two Vercel projects are set up
+
+| Project | Root Directory | Config file | What it serves |
+| --- | --- | --- | --- |
+| `dashboard` | `.` (repo root) | `vercel.json` (root) | Builds `dashboard/`, serves `dashboard/dist`, and proxies `/api/*` to the backend |
+| `backend` | `backend` | `backend/vercel.json` | The Express API (`server.js`) |
+
+Both projects deploy automatically from the **`main` branch** of their connected GitHub repo.
+The browser only talks to the dashboard domain. Requests to `/api/*` are forwarded to
+`https://backend-kumarankit23s-projects.vercel.app`, which is set in `vercel.json` and
+`dashboard/vercel.json`. If the backend's domain ever changes, update that line in both files.
+
+## One-time: point Vercel at this repository
+
+Both projects were first connected to the older repo `ANALYTICS_DASHBOARD_SHORT_STAYS`.
+To deploy from **`Housr_pricing_short_stays`** instead, do this once for each project
+(`dashboard`, then `backend`):
+
+1. Open https://vercel.com, then open the project.
+2. Settings → Git → **Disconnect** the old repository.
+3. **Connect Git Repository** → GitHub → `KUMARankit23/Housr_pricing_short_stays`.
+4. Check that Production Branch is `main`.
+5. Settings → Build and Deployment → Root Directory:
+   - `dashboard` project: leave it empty (`.`).
+   - `backend` project: `backend`.
+
+   Leave the build settings on their defaults. The `vercel.json` files set them.
+
+Then merge the pull request into `main` (GitHub → Pull requests → Merge). Both projects build
+in about a minute. Open the health check link above to confirm.
+
+## Backend environment variables
+
+Set these in the `backend` project → Settings → Environment Variables (Production):
 
 | Name | Value |
 | --- | --- |
 | `APPS_SCRIPT_URL` | Apps Script web app URL (ends in `/exec`) |
-| `APPS_SCRIPT_TOKEN` | the script property `TOKEN` set in Apps Script |
-| `AUTH_PHONE` | from `backend/.env` after `npm run auth:setup` |
-| `AUTH_PASSWORD_HASH` | from `backend/.env` |
-| `AUTH_SESSION_SECRET` | from `backend/.env` |
-| `AUTH_TOTP_SECRET` | from `backend/.env` |
+| `APPS_SCRIPT_TOKEN` | The `TOKEN` script property in Apps Script |
+| `AUTH_USER_ID` | The login ID, from `backend/.env` after running `npm run auth:setup` |
+| `AUTH_PASSWORD_HASH` | From `backend/.env`. This is a hash, never the plain password |
+| `AUTH_SESSION_SECRET` | From `backend/.env` |
 | `NODE_ENV` | `production` |
 
-If a variable is missing or malformed, the API answers `503`. The function logs name the variable.
+- Older setups have `AUTH_PHONE` instead of `AUTH_USER_ID`. That still works: the phone number
+  is the login ID.
+- `AUTH_TOTP_SECRET` is no longer used and can be deleted.
+- After changing any variable, redeploy: Deployments → latest → ⋯ → **Redeploy**.
+- If a variable is missing or wrong:
+  - the site shows "The server is not set up yet";
+  - `/api/health` returns `503`;
+  - the backend's function logs name the variable.
 
-### 2. Dashboard project
+## Change the ID or password
 
-- Root Directory: `dashboard`; Framework preset: Vite.
-- The dashboard needs no environment variables.
+```bash
+cd backend
+npm run auth:setup
+```
 
-### 3. Both projects
+The script asks for the ID (a username, email or phone number) and the password. It writes
+`AUTH_USER_ID`, `AUTH_PASSWORD_HASH` and `AUTH_SESSION_SECRET` into `backend/.env`.
 
-- Settings → Git: connect this repository; Production Branch: `main`.
+Then:
 
-### 4. Check
+1. Copy those three values into Vercel (table above).
+2. Delete `AUTH_PHONE` if it is there.
+3. Redeploy.
 
-1. Open `https://<dashboard-domain>/api/health`. It should show `{"ok":true,...}`.
-2. Sign in with your phone, password and authenticator code.
+Everyone is signed out and must use the new ID and password.
 
-## Day-to-day
+## Every day: running the price capture
 
-- Push to `main`, and Vercel builds both projects. Pull requests get preview deployments.
-- CI (`.github/workflows/ci.yml`) runs lint, type checks, builds and all unit test suites.
+The extension runs on your computer and writes to the Google Sheet. The live dashboard reads
+the sheet, so new prices show up for everyone automatically.
+
+1. Keep Chrome open and the computer awake between **10 AM and 4 PM IST**.
+   - The extension runs by itself at 10 AM and 1 PM; the 1 PM run has priority.
+   - If a run fails, it retries until 1 PM (morning run) or 4 PM (afternoon run).
+2. To run it now: click the extension icon → **▶ Run now**.
+3. Afterwards, check the dashboard's **Collection Logs** page.
+
+First-time setup on a computer:
+
+1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select
+   the `extension/` folder.
+2. Click the extension icon → ⚙️ Settings, paste the Apps Script web app URL and the token,
+   then Save.
+
+After pulling new code (`git pull`), click **Reload** on the extension in `chrome://extensions`.
+
+## Apps Script
+
+Vercel does not deploy `apps_script/Code.gs`. After changing it:
+
+1. Paste it into the Apps Script project bound to the spreadsheet.
+2. Deploy → Manage deployments → Edit → New version → Deploy.
+
+The web app URL stays the same.
+
+## When something goes wrong
+
+| You see | What it means | Fix |
+| --- | --- | --- |
+| "ID or password is incorrect." | Wrong ID or password | The ID ignores case and spaces. The password does not |
+| "Too many attempts. Please wait 15 minutes…" | 10 failed sign-ins in 15 minutes from one network | Wait 15 minutes |
+| "The server is not set up yet…" | A backend variable is missing or invalid | Check the variables table, then redeploy |
+| "Can't reach the server…" | You are offline, or Vercel is down | Check your internet and try again |
+| "The server had a problem…", or pages say they could not load data | Apps Script is down, or its URL or token changed | Open the Apps Script URL. Check that `APPS_SCRIPT_URL` and `APPS_SCRIPT_TOKEN` match Apps Script |
+| No new prices today | The extension did not run | Chrome was closed or the computer was asleep. Press **Run now** |
+| Signed out unexpectedly | The session ended (8 hours idle or 7 days total), or the secret changed | Sign in again |
+
+## Day-to-day changes
+
+- Work on a branch, open a pull request, and merge to `main`.
+  - Vercel deploys `main`.
+  - Pull requests get preview links.
+- CI (`.github/workflows/ci.yml`) runs lint, type checks, builds and all test suites on every
+  push and pull request.
 - To sign everyone out: change `AUTH_SESSION_SECRET` in Vercel and redeploy.
-- To change the password or phone: run `npm run auth:setup` again and update the four
-  `AUTH_*` variables in Vercel.
-- `apps_script/Code.gs` is not deployed by Vercel. After changing it, paste it into Apps
-  Script and deploy a new version of the web app.
-- The Chrome extension is loaded unpacked from `extension/`. After pulling changes, click
-  Reload on `chrome://extensions`.

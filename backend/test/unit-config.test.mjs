@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { loadConfig, clientIp } from '../app.js';
 import { makeEnv } from './helpers.mjs';
 
-const ALL = ['APPS_SCRIPT_URL', 'APPS_SCRIPT_TOKEN', 'AUTH_PHONE', 'AUTH_PASSWORD_HASH', 'AUTH_SESSION_SECRET', 'AUTH_TOTP_SECRET'];
+const ALL = ['APPS_SCRIPT_URL', 'APPS_SCRIPT_TOKEN', 'AUTH_USER_ID', 'AUTH_PASSWORD_HASH', 'AUTH_SESSION_SECRET'];
 const base = await makeEnv();
 
 describe('loadConfig', () => {
@@ -29,10 +29,9 @@ describe('loadConfig', () => {
   const bad = {
     APPS_SCRIPT_URL: ['http://script.google.com/x', 'https://evil.com/script.google.com/', 'https://script.google.com.evil.com/x', 'javascript:alert(1)'],
     APPS_SCRIPT_TOKEN: ['short', '               '],
-    AUTH_PHONE: ['12345', '+91abc', 'not a phone', '+1234567890123456'],
+    AUTH_USER_ID: ['', '   ', 'x'.repeat(101)],
     AUTH_PASSWORD_HASH: ['plain-password', 'scrypt$1$1$1$00$00'],
-    AUTH_SESSION_SECRET: ['abc', 'z'.repeat(64), 'a'.repeat(63)],
-    AUTH_TOTP_SECRET: ['short', '1111111111111111', 'ABCDEFGH!']
+    AUTH_SESSION_SECRET: ['abc', 'z'.repeat(64), 'a'.repeat(63)]
   };
   for (const [name, values] of Object.entries(bad)) {
     for (const value of values) {
@@ -48,15 +47,25 @@ describe('loadConfig', () => {
       ...base,
       APPS_SCRIPT_URL: `  ${base.APPS_SCRIPT_URL}  `,
       APPS_SCRIPT_TOKEN: `  ${base.APPS_SCRIPT_TOKEN}\n`,
-      AUTH_PHONE: '99999 00000',
-      AUTH_TOTP_SECRET: ` ${base.AUTH_TOTP_SECRET.toLowerCase().replace(/(.{4})/g, '$1 ')} `,
+      AUTH_USER_ID: '  Housr-Admin ',
       AUTH_SESSION_SECRET: ` ${base.AUTH_SESSION_SECRET} `,
       FRONTEND_ORIGINS: ' https://a.example.com/ ,https://b.example.com//,, '
     });
     assert.deepEqual(config.problems, []);
-    assert.equal(config.authPhone, '+919999900000');
-    assert.equal(config.totpSecret, base.AUTH_TOTP_SECRET);
+    assert.equal(config.authUserId, 'housr-admin');
     assert.deepEqual(config.frontendOrigins, ['https://a.example.com', 'https://b.example.com']);
+  });
+
+  test('older setups: AUTH_PHONE is used as the ID when AUTH_USER_ID is not set; AUTH_USER_ID wins', () => {
+    const { AUTH_USER_ID, ...rest } = base;
+    const legacy = loadConfig({ ...rest, AUTH_PHONE: '99999 00000' });
+    assert.deepEqual(legacy.problems, []);
+    assert.equal(legacy.authUserId, '+919999900000');
+    assert.equal(loadConfig({ ...base, AUTH_PHONE: '9999900000' }).authUserId, AUTH_USER_ID);
+  });
+
+  test('an old AUTH_TOTP_SECRET left in the environment is ignored', () => {
+    assert.deepEqual(loadConfig({ ...base, AUTH_TOTP_SECRET: 'anything' }).problems, []);
   });
 
   test('production: no default origin; VERCEL=1 enables Vercel IP headers', () => {

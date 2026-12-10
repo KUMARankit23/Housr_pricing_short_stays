@@ -219,7 +219,7 @@ describe('intermittent failures and concurrency', () => {
 });
 
 describe('misconfiguration', () => {
-  for (const missing of ['APPS_SCRIPT_URL', 'APPS_SCRIPT_TOKEN', 'AUTH_PHONE', 'AUTH_PASSWORD_HASH', 'AUTH_SESSION_SECRET', 'AUTH_TOTP_SECRET']) {
+  for (const missing of ['APPS_SCRIPT_URL', 'APPS_SCRIPT_TOKEN', 'AUTH_USER_ID', 'AUTH_PASSWORD_HASH', 'AUTH_SESSION_SECRET']) {
     test(`missing ${missing} → health 503 ok:false, every other route 503`, async () => {
       const { makeEnv } = await import('./helpers.mjs');
       const env = await makeEnv();

@@ -27,31 +27,29 @@ function setup(api: Record<string, unknown> = standardApi()) {
 describe('App authentication states', () => {
   it('shows sign-in when there is no session', async () => {
     setup({ 'GET /api/auth/me': { status: 401, body: { error: 'Unauthorized' } } });
-    expect(await screen.findByLabelText('Phone Number')).toBeInTheDocument();
+    expect(await screen.findByLabelText('ID')).toBeInTheDocument();
   });
 
   it('shows a retryable error when the session check fails', async () => {
     const user = setup({ 'GET /api/auth/me': { status: 503, body: { error: 'Service is not configured yet.' } } });
     expect(await screen.findByText('Unable to load')).toBeInTheDocument();
-    expect(screen.getByText('Service is not configured yet.')).toBeInTheDocument();
+    expect(screen.getByText('The server is not set up yet. Ask the admin to check the backend settings.')).toBeInTheDocument();
     mockApi(standardApi());
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard Overview' })).toBeInTheDocument();
   });
 
-  it('signs in through both steps and lands on the overview', async () => {
+  it('signs in with ID and password in one step and lands on the overview', async () => {
     let authed = false;
     const user = setup({
       ...standardApi(),
-      'GET /api/auth/me': () => (authed ? { body: { phone: '+919999900000' } } : { status: 401, body: {} }),
-      'POST /api/auth/login': { ok: true, challenge_id: 'c', message: '' },
-      'POST /api/auth/verify': () => { authed = true; return { body: { ok: true } }; }
+      'GET /api/auth/me': () => (authed ? { body: { user_id: 'housr-admin' } } : { status: 401, body: {} }),
+      'POST /api/auth/login': () => { authed = true; return { body: { ok: true, message: 'Signed in' } }; }
     });
-    await user.type(await screen.findByLabelText('Phone Number'), '9999900000');
+    await user.type(await screen.findByLabelText('ID'), 'housr-admin');
     await user.type(screen.getByLabelText('Password'), 'pw');
-    await user.click(screen.getByRole('button', { name: 'Sign In' }));
-    await user.type(await screen.findByLabelText('Authenticator Code'), '123456');
-    await user.click(screen.getByRole('button', { name: 'Verify' }));
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(screen.queryByText(/authenticator/i)).not.toBeInTheDocument();
     expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard Overview' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#overview');
   });
@@ -60,21 +58,21 @@ describe('App authentication states', () => {
     let expired = false;
     setup({
       ...standardApi(),
-      'GET /api/auth/me': () => (expired ? { status: 401, body: {} } : { body: { phone: '+91' } }),
+      'GET /api/auth/me': () => (expired ? { status: 401, body: {} } : { body: { user_id: 'housr-admin' } }),
       'GET /api/pricing': () => { expired = true; return { status: 401, body: { error: 'Unauthorized' } }; }
     });
-    expect(await screen.findByLabelText('Phone Number')).toBeInTheDocument();
+    expect(await screen.findByLabelText('ID')).toBeInTheDocument();
   });
 
   it('signs out', async () => {
     let signedOut = false;
     const user = setup({
       ...standardApi(),
-      'GET /api/auth/me': () => (signedOut ? { status: 401, body: {} } : { body: { phone: '+91' } }),
+      'GET /api/auth/me': () => (signedOut ? { status: 401, body: {} } : { body: { user_id: 'housr-admin' } }),
       'POST /api/auth/logout': () => { signedOut = true; return { body: { ok: true } }; }
     });
     await user.click(await screen.findByRole('button', { name: 'Sign out' }));
-    expect(await screen.findByLabelText('Phone Number')).toBeInTheDocument();
+    expect(await screen.findByLabelText('ID')).toBeInTheDocument();
     expect(callsTo('POST', '/api/auth/logout')[0].headers.get('X-Requested-With')).toBe('housr-dashboard');
   });
 });

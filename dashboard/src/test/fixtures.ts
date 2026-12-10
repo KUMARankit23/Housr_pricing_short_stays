@@ -173,7 +173,7 @@ export function pricingRecords(today = TODAY): PricingRecord[] {
 /** Standard happy-path API for a signed-in dashboard. */
 export function standardApi(today = TODAY) {
   return {
-    'GET /api/auth/me': { phone: '+919999900000', created_at: 1 },
+    'GET /api/auth/me': { user_id: 'housr-admin', created_at: 1 },
     'GET /api/pricing': pricingRows(today),
     'GET /api/properties': propertyRows(),
     'GET /api/reviews': reviewSnapshots(today),

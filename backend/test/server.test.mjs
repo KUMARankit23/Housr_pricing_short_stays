@@ -80,7 +80,7 @@ test('server.js with a full configuration: health 200, no warnings, secrets not 
     assert.equal(health.status, 200);
     assert.equal(server.stderr, '');
     assert.match(server.stdout, /Allowed dashboard origins: https:\/\/dashboard\.example\.com/);
-    for (const key of ['APPS_SCRIPT_TOKEN', 'AUTH_SESSION_SECRET', 'AUTH_TOTP_SECRET', 'AUTH_PASSWORD_HASH']) {
+    for (const key of ['APPS_SCRIPT_TOKEN', 'AUTH_SESSION_SECRET', 'AUTH_PASSWORD_HASH']) {
       assert.ok(!server.stdout.includes(env[key]), key);
     }
   } finally {

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import crypto from 'crypto';
 import { createApp, loadConfig, SESSION_COOKIE, CSRF_HEADER, CSRF_HEADER_VALUE } from '../app.js';
 import { hashPassword } from '../lib/password.js';
-import { generateTotpSecret, totpAt, currentCounter, verifyTotp, base32Decode, base32Encode } from '../lib/totp.js';
 import { createToken, readToken } from '../lib/tokens.js';
 
+const USER_ID = 'housr-admin';
 const PHONE = '+919999900000';
 const PASSWORD = 'correct horse battery staple';
 const DASHBOARD_ORIGIN = 'https://dashboard.example.com';
@@ -29,10 +29,9 @@ before(async () => {
     NODE_ENV: 'test',
     APPS_SCRIPT_URL: 'https://script.google.com/macros/s/test/exec',
     APPS_SCRIPT_TOKEN: 'test-token-1234567890',
-    AUTH_PHONE: PHONE,
+    AUTH_USER_ID: USER_ID,
     AUTH_PASSWORD_HASH: await hashPassword(PASSWORD),
     AUTH_SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
-    AUTH_TOTP_SECRET: generateTotpSecret(),
     FRONTEND_ORIGINS: DASHBOARD_ORIGIN
   };
   const config = loadConfig(env);
@@ -55,7 +54,6 @@ after(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(() => {
   appsScriptCalls = [];
-  // Move the clock forward so each test gets fresh TOTP steps (replay protection).
   clock.now += 10 * 60 * 1000;
 });
 
@@ -77,40 +75,17 @@ function sessionCookieFrom(response) {
   return header ? header.split(';')[0] : null;
 }
 
-function currentCode() {
-  return totpAt(env.AUTH_TOTP_SECRET, currentCounter(clock.now));
-}
-
 async function signIn() {
-  const login = await request('/api/auth/login', { method: 'POST', body: { phone: PHONE, password: PASSWORD } });
+  const login = await request('/api/auth/login', { method: 'POST', body: { user_id: USER_ID, password: PASSWORD } });
   assert.equal(login.status, 200);
-  const { challenge_id: challengeId } = await login.json();
-  const verify = await request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: currentCode() } });
-  assert.equal(verify.status, 200);
-  const cookie = sessionCookieFrom(verify);
+  const cookie = sessionCookieFrom(login);
   assert.ok(cookie, 'session cookie is set');
   return cookie;
 }
 
 // ---------------------------------------------------------------------------
-// Unit: TOTP and tokens
+// Unit: tokens
 // ---------------------------------------------------------------------------
-
-test('TOTP matches the RFC 6238 SHA1 test vector', () => {
-  const secret = base32Encode(Buffer.from('12345678901234567890'));
-  assert.equal(totpAt(secret, Math.floor(59 / 30)), '287082');
-  assert.equal(totpAt(secret, Math.floor(1111111109 / 30)), '081804');
-  assert.deepEqual(base32Decode(secret), Buffer.from('12345678901234567890'));
-});
-
-test('TOTP accepts one step of clock drift and rejects older codes', () => {
-  const secret = generateTotpSecret();
-  const nowMs = Date.UTC(2026, 0, 1);
-  const counter = currentCounter(nowMs);
-  assert.equal(verifyTotp(secret, totpAt(secret, counter - 1), nowMs), counter - 1);
-  assert.equal(verifyTotp(secret, totpAt(secret, counter - 3), nowMs), null);
-  assert.equal(verifyTotp(secret, 'abcdef', nowMs), null);
-});
 
 test('signed tokens reject tampering, wrong purpose and expiry', () => {
   const secret = crypto.randomBytes(32).toString('hex');
@@ -200,27 +175,28 @@ test('garbage and forged session cookies → 401', async () => {
 // Sign-in flow
 // ---------------------------------------------------------------------------
 
-test('wrong password or phone → 401 with the same message', async () => {
-  const wrongPassword = await request('/api/auth/login', { method: 'POST', body: { phone: PHONE, password: 'nope' } });
-  const wrongPhone = await request('/api/auth/login', { method: 'POST', body: { phone: '+910000000000', password: PASSWORD } });
+test('wrong password or ID → 401 with the same message', async () => {
+  const wrongPassword = await request('/api/auth/login', { method: 'POST', body: { user_id: USER_ID, password: 'nope' } });
+  const wrongId = await request('/api/auth/login', { method: 'POST', body: { user_id: 'someone', password: PASSWORD } });
   assert.equal(wrongPassword.status, 401);
-  assert.equal(wrongPhone.status, 401);
-  assert.deepEqual(await wrongPassword.json(), await wrongPhone.json());
+  assert.equal(wrongId.status, 401);
+  assert.deepEqual(await wrongPassword.json(), await wrongId.json());
 });
 
-test('login response never contains the code', async () => {
-  const login = await request('/api/auth/login', { method: 'POST', body: { phone: '9999900000', password: PASSWORD } });
+test('login response never echoes the password or secrets', async () => {
+  const login = await request('/api/auth/login', { method: 'POST', body: { user_id: USER_ID, password: PASSWORD } });
   assert.equal(login.status, 200);
   const text = await login.text();
-  assert.doesNotMatch(text, new RegExp(currentCode()));
+  assert.doesNotMatch(text, new RegExp(PASSWORD));
+  assert.doesNotMatch(text, new RegExp(env.AUTH_SESSION_SECRET));
 });
 
-test('full sign-in: password + authenticator code → session → /me → logout', async () => {
+test('full sign-in: ID + password → session → /me → logout', async () => {
   const cookie = await signIn();
 
   const me = await request('/api/auth/me', { cookie });
   assert.equal(me.status, 200);
-  assert.equal((await me.json()).phone, PHONE);
+  assert.equal((await me.json()).user_id, USER_ID);
 
   const data = await request('/api/properties', { cookie });
   assert.equal(data.status, 200);
@@ -232,41 +208,10 @@ test('full sign-in: password + authenticator code → session → /me → logout
 });
 
 test('session cookie is HttpOnly and SameSite=Lax', async () => {
-  const login = await request('/api/auth/login', { method: 'POST', body: { phone: PHONE, password: PASSWORD } });
-  const { challenge_id: challengeId } = await login.json();
-  const verify = await request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: currentCode() } });
-  const header = verify.headers.getSetCookie().join(';');
+  const login = await request('/api/auth/login', { method: 'POST', body: { user_id: USER_ID, password: PASSWORD } });
+  const header = login.headers.getSetCookie().join(';');
   assert.match(header, /HttpOnly/i);
   assert.match(header, /SameSite=Lax/i);
-});
-
-test('wrong authenticator code → 401, and a challenge locks after 5 wrong codes', async () => {
-  const login = await request('/api/auth/login', { method: 'POST', body: { phone: PHONE, password: PASSWORD } });
-  const { challenge_id: challengeId } = await login.json();
-  const wrong = currentCode() === '000000' ? '111111' : '000000';
-  for (let i = 0; i < 5; i += 1) {
-    const response = await request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: wrong } });
-    assert.equal(response.status, 401);
-  }
-  const locked = await request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: currentCode() } });
-  assert.equal(locked.status, 401);
-  assert.equal(sessionCookieFrom(locked), null);
-});
-
-test('an authenticator code cannot be used twice', async () => {
-  await signIn();
-  const login = await request('/api/auth/login', { method: 'POST', body: { phone: PHONE, password: PASSWORD } });
-  const { challenge_id: challengeId } = await login.json();
-  const replay = await request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: currentCode() } });
-  assert.equal(replay.status, 401);
-});
-
-test('expired challenge → 401', async () => {
-  const login = await request('/api/auth/login', { method: 'POST', body: { phone: PHONE, password: PASSWORD } });
-  const { challenge_id: challengeId } = await login.json();
-  clock.now += 6 * 60 * 1000;
-  const verify = await request('/api/auth/verify', { method: 'POST', body: { challenge_id: challengeId, code: currentCode() } });
-  assert.equal(verify.status, 401);
 });
 
 test('idle session expires after 8 hours; activity keeps it alive', async () => {

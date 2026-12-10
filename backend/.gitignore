@@ -32,3 +32,4 @@ auth.db-shm
 auth.db-wal
 .vercel
 .env*
+!.env.example

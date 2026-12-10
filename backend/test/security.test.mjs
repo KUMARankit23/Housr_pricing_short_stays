@@ -9,7 +9,7 @@ import zlib from 'zlib';
 import { createToken } from '../lib/tokens.js';
 import {
   startApp, sessionCookieFrom, assertJsonError, captureConsole, median, jsonResponse, delayed,
-  PHONE, PASSWORD, ORIGIN, EVIL_ORIGIN, SESSION_COOKIE, CSRF_HEADER, CSRF_HEADER_VALUE
+  USER_ID, PASSWORD, ORIGIN, EVIL_ORIGIN, SESSION_COOKIE, CSRF_HEADER, CSRF_HEADER_VALUE
 } from './helpers.mjs';
 
 const SQLI = ["' OR '1'='1", "1; DROP TABLE users; --", "' UNION SELECT token FROM secrets --", "admin'--", '" OR ""="'];
@@ -41,15 +41,16 @@ describe('injection: SQL / NoSQL / operator objects', () => {
   for (const payload of SQLI) {
     test(`login with SQLi ${JSON.stringify(payload)} → 401, never 200/500`, async () => {
       await assertJsonError(await ctx.login(payload, PASSWORD), 401);
-      await assertJsonError(await ctx.login(PHONE, payload), 401);
+      await assertJsonError(await ctx.login(USER_ID, payload), 401);
     });
   }
 
   test('NoSQL operator objects in login → 400', async () => {
     for (const body of [
-      { phone: { $gt: '' }, password: { $gt: '' } },
-      { phone: PHONE, password: { $ne: null } },
-      { phone: { $regex: '.*' }, password: PASSWORD }
+      { user_id: { $gt: '' }, password: { $gt: '' } },
+      { user_id: USER_ID, password: { $ne: null } },
+      { user_id: { $regex: '.*' }, password: PASSWORD },
+      { phone: { $gt: '' }, password: PASSWORD }
     ]) {
       await assertJsonError(await ctx.request('/api/auth/login', { method: 'POST', body }), 400);
     }
@@ -84,16 +85,17 @@ describe('injection: SQL / NoSQL / operator objects', () => {
 
 describe('prototype pollution', () => {
   const bodies = [
-    '{"__proto__":{"polluted":"yes"},"phone":"x","password":"y"}',
-    '{"constructor":{"prototype":{"polluted":"yes"}},"phone":"x","password":"y"}',
-    '{"__proto__":{"phone":"+919999900000","password":"correct horse battery staple"}}'
+    '{"__proto__":{"polluted":"yes"},"user_id":"x","password":"y"}',
+    '{"constructor":{"prototype":{"polluted":"yes"}},"user_id":"x","password":"y"}',
+    '{"__proto__":{"user_id":"housr-admin","password":"correct horse battery staple"}}'
   ];
   for (const raw of bodies) {
     test(`login body ${raw.slice(0, 50)}… does not pollute or authenticate`, async () => {
       const response = await ctx.request('/api/auth/login', { method: 'POST', rawBody: raw });
       assert.ok([400, 401].includes(response.status));
       assert.equal({}.polluted, undefined);
-      assert.equal({}.phone, undefined);
+      assert.equal({}.user_id, undefined);
+      assert.equal(sessionCookieFrom(response), null);
     });
   }
 
@@ -132,8 +134,7 @@ describe('XSS payloads: rejected or returned only as JSON with nosniff', () => {
         await ctx.request('/api/properties/p1', { method: 'PUT', cookie, body: { housr_url: payload } }),
         await ctx.request('/api/properties/p1', { method: 'PUT', cookie, body: { [payload]: 1 } }),
         await ctx.request(`/api/properties/${enc}`, { method: 'DELETE', cookie }),
-        await ctx.request('/api/auth/login', { method: 'POST', body: { phone: payload, password: payload } }),
-        await ctx.request('/api/auth/verify', { method: 'POST', body: { challenge_id: payload, code: payload } }),
+        await ctx.request('/api/auth/login', { method: 'POST', body: { user_id: payload, password: payload } }),
         await ctx.request(`/api/${enc}`, { cookie })
       ];
       for (const response of responses) {
@@ -240,8 +241,7 @@ describe('oversized and malformed bodies', () => {
 
 describe('CSRF', () => {
   const writes = [
-    ['POST', '/api/auth/login', { phone: PHONE, password: PASSWORD }],
-    ['POST', '/api/auth/verify', {}],
+    ['POST', '/api/auth/login', { user_id: USER_ID, password: PASSWORD }],
     ['POST', '/api/auth/logout', undefined],
     ['POST', '/api/properties', { property_name: 'a', city: 'b' }],
     ['PUT', '/api/properties/p', { notes: 'x' }],
@@ -291,29 +291,24 @@ describe('session cookie attacks', () => {
   const now = () => Math.floor(ctx.clock.now / 1000);
 
   test('forged with another secret → 401 and cookie cleared', async () => {
-    const forged = createToken(crypto.randomBytes(32).toString('hex'), 'session', { sub: PHONE, iat: now(), seen: now(), exp: now() + 3600 });
+    const forged = createToken(crypto.randomBytes(32).toString('hex'), 'session', { sub: USER_ID, iat: now(), seen: now(), exp: now() + 3600 });
     const response = await ctx.request('/api/auth/me', { cookie: `${SESSION_COOKIE}=${forged}` });
     await assertJsonError(response, 401);
     assert.match(response.headers.getSetCookie().join(';'), new RegExp(`${SESSION_COOKIE}=;`));
   });
 
-  test('signed with the right secret but for another phone → 401', async () => {
-    const other = createToken(ctx.env.AUTH_SESSION_SECRET, 'session', { sub: '+910000000000', iat: now(), seen: now(), exp: now() + 3600 });
+  test('signed with the right secret but for another ID → 401', async () => {
+    const other = createToken(ctx.env.AUTH_SESSION_SECRET, 'session', { sub: 'someone-else', iat: now(), seen: now(), exp: now() + 3600 });
     await assertJsonError(await ctx.request('/api/auth/me', { cookie: `${SESSION_COOKIE}=${other}` }), 401);
   });
 
-  test('a login challenge token cannot be used as a session (purpose separation)', async () => {
-    const challengeId = await ctx.challenge();
-    await assertJsonError(await ctx.request('/api/auth/me', { cookie: `${SESSION_COOKIE}=${challengeId}` }), 401);
-  });
-
-  test('a session token cannot be used as a login challenge', async () => {
-    const value = cookie.split('=')[1];
-    await assertJsonError(await ctx.request('/api/auth/verify', { method: 'POST', body: { challenge_id: value, code: ctx.code() } }), 401);
+  test('a token signed for another purpose cannot be used as a session (purpose separation)', async () => {
+    const other = createToken(ctx.env.AUTH_SESSION_SECRET, 'challenge', { sub: USER_ID, iat: now(), seen: now(), exp: now() + 3600 });
+    await assertJsonError(await ctx.request('/api/auth/me', { cookie: `${SESSION_COOKIE}=${other}` }), 401);
   });
 
   test('expired session → 401', async () => {
-    const expired = createToken(ctx.env.AUTH_SESSION_SECRET, 'session', { sub: PHONE, iat: now() - 100, seen: now() - 100, exp: now() - 1 });
+    const expired = createToken(ctx.env.AUTH_SESSION_SECRET, 'session', { sub: USER_ID, iat: now() - 100, seen: now() - 100, exp: now() - 1 });
     await assertJsonError(await ctx.request('/api/auth/me', { cookie: `${SESSION_COOKIE}=${expired}` }), 401);
   });
 
@@ -363,129 +358,25 @@ describe('session cookie attacks', () => {
   });
 });
 
-describe('OTP replay and brute force', () => {
-  test('a code cannot be replayed on a new challenge', async () => {
-    const local = await startApp();
-    try {
-      local.clock.now += 30_000;
-      const code = local.code();
-      const first = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: await local.challenge(), code } });
-      assert.equal(first.status, 200);
-      const replay = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: await local.challenge(), code } });
-      await assertJsonError(replay, 401);
-      const older = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: await local.challenge(), code: local.code(-1) } });
-      await assertJsonError(older, 401);
-    } finally {
-      await local.close();
-    }
-  });
-
-  test('concurrent verifies with the same valid code: exactly one succeeds', async () => {
-    const local = await startApp();
-    try {
-      local.clock.now += 30_000;
-      const challenges = await Promise.all(Array.from({ length: 8 }, () => local.challenge()));
-      const code = local.code();
-      const results = await Promise.all(challenges.map(id => local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: id, code } })));
-      assert.equal(results.filter(r => r.status === 200).length, 1);
-      assert.equal(results.filter(r => r.status === 401).length, 7);
-    } finally {
-      await local.close();
-    }
-  });
-
-  test('lockout after 5 wrong codes per challenge, even with the right code next', async () => {
-    const local = await startApp();
-    try {
-      local.clock.now += 30_000;
-      const id = await local.challenge();
-      const wrong = ['000000', '111111', '222222', '333333', '444444', '555555'].filter(c => ![local.code(-1), local.code(), local.code(1)].includes(c));
-      for (let i = 0; i < 5; i += 1) {
-        const r = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: id, code: wrong[i] } });
-        assert.equal((await assertJsonError(r, 401)).error, 'That code is not valid. Check your authenticator app.');
-      }
-      const locked = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: id, code: local.code() } });
-      assert.equal((await assertJsonError(locked, 401)).error, 'Too many incorrect codes. Please start again.');
-      assert.equal(sessionCookieFrom(locked), null);
-      const fresh = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: await local.challenge(), code: local.code() } });
-      assert.equal(fresh.status, 200, 'a new challenge (requires the password again) works');
-    } finally {
-      await local.close();
-    }
-  });
-
-  test('per-IP auth limiter stops code guessing across many challenges (default limit 10)', async () => {
-    const local = await startApp({ authAttemptLimit: 10 });
-    try {
-      let limited = false;
-      for (let i = 0; i < 12 && !limited; i += 1) {
-        const login = await local.login();
-        if (login.status === 429) {
-          limited = true;
-          break;
-        }
-        const id = (await login.json()).challenge_id;
-        const response = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: id, code: '999999' === local.code() ? '999998' : '999999' } });
-        limited = response.status === 429;
-      }
-      assert.ok(limited, 'blocked within the default auth attempt limit');
-    } finally {
-      await local.close();
-    }
-  });
-
-  test('documented: the per-instance attempt map is capped at 1000 challenges (oldest evicted); resetting a locked challenge needs 1000+ failed verifies, which the per-IP auth limiter blocks', async () => {
-    const local = await startApp();
-    try {
-      const nowS = () => Math.floor(local.clock.now / 1000);
-      const forge = (jti) => createToken(local.env.AUTH_SESSION_SECRET, 'challenge', { sub: PHONE, jti, exp: nowS() + 300 });
-      const target = forge('target');
-      const bad = local.code() === '000000' ? '111111' : '000000';
-      for (let i = 0; i < 6; i += 1) await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: target, code: bad } });
-      const locked = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: target, code: bad } });
-      assert.equal((await locked.json()).error, 'Too many incorrect codes. Please start again.');
-      for (let batch = 0; batch < 10; batch += 1) {
-        await Promise.all(Array.from({ length: 100 }, (_, i) =>
-          local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: forge(`filler-${batch}-${i}`), code: bad } }).then(r => r.arrayBuffer())));
-      }
-      const reset = await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: target, code: bad } });
-      assert.equal((await reset.json()).error, 'That code is not valid. Check your authenticator app.', 'counter was evicted');
-    } finally {
-      await local.close();
-    }
-  });
-
-  test('expired challenge (5 min) → 401 even with the right code', async () => {
-    const local = await startApp();
-    try {
-      const id = await local.challenge();
-      local.clock.now += 5 * 60 * 1000;
-      await assertJsonError(await local.request('/api/auth/verify', { method: 'POST', body: { challenge_id: id, code: local.code() } }), 401);
-    } finally {
-      await local.close();
-    }
-  });
-});
-
 describe('login brute force', () => {
   test('default auth limit: the 11th failed login in 15 min → 429, even with the correct password', async () => {
     const local = await startApp({ authAttemptLimit: 10 });
     try {
-      for (let i = 0; i < 10; i += 1) await assertJsonError(await local.login(PHONE, `guess-${i}`), 401);
-      await assertJsonError(await local.login(PHONE, PASSWORD), 429);
+      for (let i = 0; i < 10; i += 1) await assertJsonError(await local.login(USER_ID, `guess-${i}`), 401);
+      await assertJsonError(await local.login(USER_ID, PASSWORD), 429);
     } finally {
       await local.close();
     }
   });
 
-  test('wrong phone and wrong password give identical status and body', async () => {
+  test('wrong ID and wrong password give identical status and body', async () => {
     const a = await ctx.login('+910000000000', PASSWORD);
-    const b = await ctx.login(PHONE, 'wrong');
+    const b = await ctx.login(USER_ID, 'wrong');
     assert.equal(a.status, b.status);
     assert.deepEqual(await a.json(), await b.json());
   });
 
-  test('timing: median response time for wrong phone vs wrong password within 20%', async () => {
+  test('timing: median response time for wrong ID vs wrong password within 20%', async () => {
     const samples = { phone: [], password: [] };
     const time = async (key, phone, password) => {
       const t = performance.now();
@@ -498,9 +389,9 @@ describe('login brute force', () => {
     for (let i = 0; i < 25; i += 1) {
       if (i % 2) {
         await time('phone', '+910000000000', PASSWORD);
-        await time('password', PHONE, `wrong-${i}`);
+        await time('password', USER_ID, `wrong-${i}`);
       } else {
-        await time('password', PHONE, `wrong-${i}`);
+        await time('password', USER_ID, `wrong-${i}`);
         await time('phone', '+910000000000', PASSWORD);
       }
     }
@@ -632,8 +523,8 @@ describe('secrets never appear in responses or logs', () => {
         const record = async (response) => {
           bodies.push(JSON.stringify([...response.headers]), await response.text());
         };
-        await record(await local.login(PHONE, 'wrong'));
-        await record(await local.login(PHONE, PASSWORD));
+        await record(await local.login(USER_ID, 'wrong'));
+        await record(await local.login(USER_ID, PASSWORD));
         const c = await local.signIn();
         await record(await local.request('/api/auth/me', { cookie: c }));
         for (mode = -1; mode < failures.length; mode += 1) {
@@ -655,7 +546,6 @@ describe('secrets never appear in responses or logs', () => {
     const secrets = {
       APPS_SCRIPT_TOKEN: env.APPS_SCRIPT_TOKEN,
       AUTH_SESSION_SECRET: env.AUTH_SESSION_SECRET,
-      AUTH_TOTP_SECRET: env.AUTH_TOTP_SECRET,
       AUTH_PASSWORD_HASH: env.AUTH_PASSWORD_HASH,
       password_hash_digest: env.AUTH_PASSWORD_HASH.split('$').at(-1),
       password: PASSWORD
