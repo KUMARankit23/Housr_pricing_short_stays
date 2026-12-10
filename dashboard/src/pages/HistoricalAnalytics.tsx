@@ -162,7 +162,7 @@ export const HistoricalAnalytics: React.FC = () => {
       <section className="rounded-lg border border-line bg-surface-1 p-4" aria-labelledby="period-analytics-heading">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            <h2 id="period-analytics-heading" className="text-sm font-semibold text-ink-primary">Pricing analytics by period</h2>
+            <h2 id="period-analytics-heading" className="text-sm font-semibold text-ink-primary panel-title">Pricing analytics by period</h2>
             <p
               className="mt-1 text-xs text-ink-secondary"
               title="Buckets use the check-in date. Averages and gap % use comparable property-nights only (available Housr final and an available MakeMyTrip or Goibibo final); sold-out prices never count. Gap % = (Housr final − lowest OTA final) ÷ lowest OTA final × 100."
@@ -214,7 +214,7 @@ export const HistoricalAnalytics: React.FC = () => {
 
           <section className="rounded-lg border border-line bg-surface-1" aria-labelledby="availability-history-heading">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-              <h2 id="availability-history-heading" className="text-sm font-semibold text-ink-primary">Latest availability observations</h2>
+              <h2 id="availability-history-heading" className="text-sm font-semibold text-ink-primary panel-title">Latest availability observations</h2>
               <DataStateBadge state={request.dataState} updatedAt={request.updatedAt} compact />
             </div>
             {availabilityRecords.length === 0 ? (

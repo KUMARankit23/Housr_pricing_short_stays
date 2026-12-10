@@ -1,6 +1,7 @@
 import { useEffect, useState, FC } from 'react'
 import { Sidebar } from './components/layout/Sidebar'
 import { Header } from './components/layout/Header'
+import { PageIntro } from './components/layout/PageIntro'
 import { Overview } from './pages/Overview'
 import { PropertyPricing } from './pages/PropertyPricing'
 import { PropertyManagement } from './pages/PropertyManagement'
@@ -9,34 +10,24 @@ import { PricingIntelligence } from './pages/PricingIntelligence'
 import { CollectionLogs } from './pages/CollectionLogs'
 import { Settings } from './pages/Settings'
 import { Ratings } from './pages/Ratings'
+import { CompSets } from './pages/CompSets'
 import { Loader } from './components/auth/Loader'
 import { SignIn } from './components/auth/SignIn'
 import { useAuth, setOn401Handler } from './hooks/useAuth'
 import { StayDateProvider } from './hooks/useStayDate'
 import type { PriceGapRow } from './lib/metrics'
+import { PAGES, isPageId, pageFromHash, type PageId } from './lib/pageMeta'
+import { useNavHistory } from './hooks/useNavHistory'
 import './App.css'
 
-const pageIds = [
-  'overview',
-  'pricing',
-  'management',
-  'analytics',
-  'intelligence',
-  'ratings',
-  'logs',
-  'settings'
-] as const
-
-type PageId = typeof pageIds[number]
-
 function readPageId(): PageId {
-  const pageId = window.location.hash.slice(1).split('?')[0]
-  return pageIds.includes(pageId as PageId) ? pageId as PageId : 'overview'
+  return pageFromHash(window.location.hash)
 }
 
 const App: FC = () => {
   const { state: authState, user, error: authError, checkSession } = useAuth()
   const [currentPage, setCurrentPage] = useState<PageId>(readPageId)
+  const back = useNavHistory()
 
   // Set up 401 handler to redirect to sign-in
   useEffect(() => {
@@ -53,8 +44,8 @@ const App: FC = () => {
   }, [])
 
   const handlePageChange = (pageId: string) => {
-    if (!pageIds.includes(pageId as PageId)) return
-    setCurrentPage(pageId as PageId)
+    if (!isPageId(pageId)) return
+    setCurrentPage(pageId)
     if (window.location.hash !== `#${pageId}`) {
       window.location.hash = pageId
     }
@@ -91,6 +82,8 @@ const App: FC = () => {
         return <HistoricalAnalytics />
       case 'intelligence':
         return <PricingIntelligence />
+      case 'compsets':
+        return <CompSets />
       case 'ratings':
         return <Ratings />
       case 'logs':
@@ -102,19 +95,7 @@ const App: FC = () => {
     }
   }
 
-  const getPageTitle = () => {
-    const titles: Record<string, string> = {
-      overview: 'Dashboard Overview',
-      pricing: 'Property Pricing',
-      management: 'Property Management',
-      analytics: 'Historical Analytics',
-      intelligence: 'Pricing Intelligence',
-      ratings: 'Ratings & Reviews',
-      logs: 'Collection Logs',
-      settings: 'Settings & Configuration'
-    }
-    return titles[currentPage] || 'Dashboard'
-  }
+  const page = PAGES[currentPage]
 
   const handleRefresh = () => {
     window.location.reload()
@@ -156,12 +137,16 @@ const App: FC = () => {
       <Sidebar currentPage={currentPage} onPageChange={handlePageChange} />
       <div className="flex-1 flex flex-col overflow-hidden">
         <Header
-          title={getPageTitle()}
+          title={page.title}
+          eyebrow={page.group}
+          back={back}
+          onJump={handlePageChange}
           onRefresh={handleRefresh}
           userRole={user?.role || 'user'}
           onSignOut={handleSignOut}
         />
         <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <PageIntro key={page.id} page={page} />
           {renderPage()}
         </main>
       </div>

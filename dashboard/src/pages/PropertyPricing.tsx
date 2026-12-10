@@ -130,7 +130,7 @@ export const PropertyPricing: React.FC = () => {
       <section className="rounded-lg border border-line bg-surface-1 p-4" aria-label="Pricing filters">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-ink-primary">Filter observations</h2>
+            <h2 className="text-sm font-semibold text-ink-primary panel-title">Filter observations</h2>
             <p className="mt-1 text-xs text-ink-secondary">
               {formatNumber(request.data.length)} returned observations (up to 10,000 per request). The download includes every matching row, not just this page.
             </p>

@@ -12,6 +12,7 @@ import { useStayDate } from '../../hooks/stayDateContext';
 import { addDays, checkinDay, formatShortDay } from '../../lib/stayDate';
 import { useReviews } from '../../hooks/useReviews';
 import { PropertyReviews } from '../reviews/PropertyReviews';
+import { PropertyPhoto } from '../brand/PropertyPhoto';
 import { DownloadMenu } from '../ui/DownloadButton';
 import { csvFileName, downloadCsv, type CsvColumn } from '../../lib/csv';
 import { AVAILABILITY_TEXT, stayFilePart } from '../../lib/pricingExport';
@@ -357,7 +358,7 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
               }`}
             >
               <div className="flex items-start justify-between">
-                <p className="text-sm font-semibold text-ink-secondary">{tile.label}</p>
+                <p className="kpi-tile-label">{tile.label}</p>
                 <span className="grid h-10 w-10 place-items-center rounded-xl transition-transform duration-200 group-hover:scale-110" style={{ background: tile.tint, color: tile.color }}>
                   <Icon aria-hidden="true" size={20} />
                 </span>
@@ -374,7 +375,7 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
         <div className="lift rounded-lg border border-line bg-surface-1 p-5 shadow-sm xl:col-span-2">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
             <div>
-              <h3 className="text-md font-bold text-ink-primary">Final price by property</h3>
+              <h3 className="text-md font-bold text-ink-primary panel-title">Final price by property</h3>
               <p className="text-xs text-ink-muted">{stay.label} · available listings only</p>
             </div>
             <div className="flex gap-3 text-xs text-ink-secondary">
@@ -401,7 +402,7 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
         </div>
 
         <div className="lift rounded-lg border border-line bg-surface-1 p-5 shadow-sm">
-          <h3 className="text-md font-bold text-ink-primary">Housr price position</h3>
+          <h3 className="text-md font-bold text-ink-primary panel-title">Housr price position</h3>
           <p className="text-xs text-ink-muted">Share of properties by gap to the lowest OTA</p>
           {donutData.length === 0 ? (
             <p className="state">No properties yet.</p>
@@ -427,7 +428,7 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
         <div className="lift rounded-lg border border-line bg-surface-1 p-5 shadow-sm xl:col-span-3">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
             <div>
-              <h3 className="text-md font-bold text-ink-primary">Average final price by stay night</h3>
+              <h3 className="text-md font-bold text-ink-primary panel-title">Average final price by stay night</h3>
               <p className="text-xs text-ink-muted">Last {TREND_NIGHTS} nights · average across properties with an available price</p>
             </div>
           </div>
@@ -457,7 +458,7 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
       <section aria-labelledby="board-heading" className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h3 id="board-heading" className="text-lg font-bold text-ink-primary">Property board</h3>
+            <h3 id="board-heading" className="text-lg font-bold text-ink-primary panel-title">Property board</h3>
             <p className="text-xs text-ink-muted">
               {board.length} of {rows.length} properties · biggest Housr premium first · open any listing directly
             </p>
@@ -485,11 +486,14 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
               <article key={`${row.property}|${row.city}`} className="lift rise group relative overflow-hidden rounded-lg border border-line bg-surface-1 p-5 shadow-sm">
                 <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1" style={{ background: POSITION_META[position].color }} />
                 <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                  <PropertyPhoto name={row.property} variant="avatar" className="h-12 w-12 rounded-xl" />
                   <div className="min-w-0">
                     <h4 className="truncate text-md font-bold text-ink-primary">{row.property}</h4>
                     <p className="flex items-center gap-1.5 text-xs text-ink-muted">
                       <BedDouble aria-hidden="true" size={13} /> {row.city} · check-in {formatShortDay(checkinDay(row.checkin) ?? row.checkin)}
                     </p>
+                  </div>
                   </div>
                   <span className="badge shrink-0" data-tone={position === 'cheapest' ? 'success' : position === 'above' ? 'danger' : position === 'close' ? 'info' : 'neutral'}>
                     {position === 'na' ? 'No comparison' : gap !== null && gap <= 0

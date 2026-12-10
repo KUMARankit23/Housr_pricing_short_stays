@@ -89,7 +89,7 @@ function Tile({ icon: Icon, label, value, sub, tint, color }: { icon: typeof Sta
   return (
     <div className="lift rounded-lg border border-line bg-surface-1 p-5 shadow-sm">
       <div className="flex items-start justify-between">
-        <p className="text-sm font-semibold text-ink-secondary">{label}</p>
+        <p className="kpi-tile-label">{label}</p>
         <span className="grid h-10 w-10 place-items-center rounded-xl" style={{ background: tint, color }}><Icon aria-hidden="true" size={19} /></span>
       </div>
       <p className="mt-2 text-kpi font-extrabold tabular-nums text-ink-primary">{value}</p>
@@ -431,7 +431,7 @@ export const Ratings: React.FC = () => {
       {/* Charts */}
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="lift rounded-lg border border-line bg-surface-1 p-5 shadow-sm xl:col-span-2">
-          <h3 className="text-md font-bold text-ink-primary">Rating trend</h3>
+          <h3 className="text-md font-bold text-ink-primary panel-title">Rating trend</h3>
           <p className="mb-3 text-xs text-ink-muted">{GRANULARITY_LABEL[granularity]} · average rating at the end of each period</p>
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -449,7 +449,7 @@ export const Ratings: React.FC = () => {
           </div>
         </div>
         <div className="lift rounded-lg border border-line bg-surface-1 p-5 shadow-sm">
-          <h3 className="text-md font-bold text-ink-primary">Star distribution</h3>
+          <h3 className="text-md font-bold text-ink-primary panel-title">Star distribution</h3>
           <p className="mb-3 text-xs text-ink-muted">{stars.count} written reviews in the period</p>
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -464,7 +464,7 @@ export const Ratings: React.FC = () => {
           </div>
         </div>
         <div className="lift rounded-lg border border-line bg-surface-1 p-5 shadow-sm xl:col-span-3">
-          <h3 className="text-md font-bold text-ink-primary">New written reviews</h3>
+          <h3 className="text-md font-bold text-ink-primary panel-title">New written reviews</h3>
           <p className="mb-3 text-xs text-ink-muted">{GRANULARITY_LABEL[granularity]} · by {basis === 'stay' ? 'stay date' : 'first seen date'} · stacked by stars</p>
           {volume.length === 0 ? <p className="state">No written reviews in this period.</p> : (
             <div className="h-[260px]">
@@ -486,7 +486,7 @@ export const Ratings: React.FC = () => {
       {/* Comparison tables (all / city level) */}
       {!isProperty && city === 'all' && (
         <section className="rounded-lg border border-line bg-surface-1 p-5 shadow-sm" aria-labelledby="city-table">
-          <h3 id="city-table" className="text-md font-bold text-ink-primary">Cities</h3>
+          <h3 id="city-table" className="text-md font-bold text-ink-primary panel-title">Cities</h3>
           <p className="mb-3 text-xs text-ink-muted">Click a city to focus on it</p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
             {cityRows.map((c) => (
@@ -504,7 +504,7 @@ export const Ratings: React.FC = () => {
         <section className="rounded-lg border border-line bg-surface-1 shadow-sm" aria-labelledby="prop-table">
           <div className="flex flex-wrap items-end justify-between gap-2 p-5 pb-3">
             <div>
-              <h3 id="prop-table" className="text-md font-bold text-ink-primary">{city === 'all' ? 'All properties' : `Properties in ${city}`}</h3>
+              <h3 id="prop-table" className="text-md font-bold text-ink-primary panel-title">{city === 'all' ? 'All properties' : `Properties in ${city}`}</h3>
               <p className="text-xs text-ink-muted">Click a property for its full stats · click a column to sort</p>
             </div>
           </div>
@@ -542,7 +542,7 @@ export const Ratings: React.FC = () => {
       {/* Property view: traveller mix */}
       {isProperty && (
         <section className="rounded-lg border border-line bg-surface-1 p-5 shadow-sm" aria-labelledby="mix">
-          <h3 id="mix" className="text-md font-bold text-ink-primary">Who is reviewing</h3>
+          <h3 id="mix" className="text-md font-bold text-ink-primary panel-title">Who is reviewing</h3>
           <div className="mt-3 flex flex-wrap gap-2">
             {travellerMix(reviews).map((t) => <span key={t.traveller} className="chip">{t.traveller} · {t.count}</span>)}
             {reviews.length === 0 && <span className="text-xs text-ink-muted">No written reviews in this period.</span>}
@@ -554,7 +554,7 @@ export const Ratings: React.FC = () => {
       <section className="rounded-lg border border-line bg-surface-1 p-5 shadow-sm" aria-labelledby="feed">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h3 id="feed" className="text-md font-bold text-ink-primary">Reviews</h3>
+            <h3 id="feed" className="text-md font-bold text-ink-primary panel-title">Reviews</h3>
             <p className="text-xs text-ink-muted">{feed.length} reviews · {scopeName} · newest first</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

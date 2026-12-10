@@ -89,7 +89,7 @@ export const CollectionLogs: React.FC = () => {
         <div className="mb-4 flex flex-col gap-3">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex-1 min-w-0">
-              <h2 className="text-sm font-semibold text-ink-primary">Collection records</h2>
+              <h2 className="text-sm font-semibold text-ink-primary panel-title">Collection records</h2>
               <p className="mt-1 text-xs text-ink-secondary">{formatNumber(sortedRecords.length)} returned observations.</p>
             </div>
             <div className="flex-shrink-0">
@@ -182,7 +182,7 @@ export const CollectionLogs: React.FC = () => {
 
       <section className="overflow-hidden rounded-lg border border-line bg-surface-1" aria-label="Collection log table">
         <div className="flex flex-col gap-2 border-b border-line px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="flex-1 min-w-0 text-sm font-semibold text-ink-primary">Captured observations</h2>
+          <h2 className="flex-1 min-w-0 text-sm font-semibold text-ink-primary panel-title">Captured observations</h2>
           <div className="flex flex-shrink-0 flex-wrap items-center gap-2">
             <DownloadButton
               rowCount={filteredRecords.length}

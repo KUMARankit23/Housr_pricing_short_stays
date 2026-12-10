@@ -10,27 +10,35 @@ import {
   Package,
   Settings,
   Star,
+  Swords,
   TrendingUp,
   X
 } from 'lucide-react';
 import '../../styles/tokens.css';
 import { HousrLogo } from '../brand/HousrLogo';
+import { NAV_GROUPS, PAGES, type PageId } from '../../lib/pageMeta';
 
 interface SidebarProps {
   currentPage: string;
   onPageChange: (page: string) => void;
 }
 
-const menuItems = [
-  { id: 'overview', label: 'Overview', icon: Home },
-  { id: 'pricing', label: 'Property Pricing', icon: DollarSign },
-  { id: 'management', label: 'Property Management', icon: Package },
-  { id: 'analytics', label: 'Historical Analytics', icon: TrendingUp },
-  { id: 'intelligence', label: 'Pricing Intelligence', icon: Lightbulb },
-  { id: 'ratings', label: 'Ratings & Reviews', icon: Star },
-  { id: 'logs', label: 'Collection Logs', icon: FileText },
-  { id: 'settings', label: 'Settings', icon: Settings }
-];
+const ICONS: Record<PageId, typeof Home> = {
+  overview: Home,
+  pricing: DollarSign,
+  intelligence: Lightbulb,
+  compsets: Swords,
+  analytics: TrendingUp,
+  management: Package,
+  ratings: Star,
+  logs: FileText,
+  settings: Settings
+};
+
+const menuGroups = NAV_GROUPS.map(group => ({
+  group,
+  items: Object.values(PAGES).filter(page => page.group === group).map(page => ({ id: page.id, label: page.label, icon: ICONS[page.id] }))
+}));
 
 const COLLAPSE_STORAGE_KEY = 'housr-sidebar-collapsed';
 
@@ -103,8 +111,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange }) =
   };
 
   const renderNavigation = (mobile = false) => (
-    <nav aria-label="Primary navigation" className="flex-1 space-y-1.5 overflow-y-auto px-3 py-5">
-      {menuItems.map(item => {
+    <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto px-3 py-4">
+      {menuGroups.map(({ group, items }) => (
+      <div key={group} className="mb-3 space-y-1">
+      {!mobile && collapsed
+        ? <div aria-hidden="true" className="mx-3 my-2 border-t border-line" />
+        : <p className="nav-group-label">{group}</p>}
+      {items.map(item => {
         const Icon = item.icon;
         const isActive = currentPage === item.id;
 
@@ -118,20 +131,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange }) =
             aria-current={isActive ? 'page' : undefined}
             title={!mobile && collapsed ? item.label : undefined}
             onClick={() => changePage(item.id)}
-            className={`group relative flex h-11 w-full items-center gap-3 rounded-full px-4 py-2 text-left text-sm font-semibold transition-all duration-150 ${
-              isActive
-                ? 'bg-[var(--bg-selected)] text-[var(--text-on-selected)] shadow-sm'
-                : 'text-ink-secondary hover:translate-x-0.5 hover:bg-surface-hover hover:text-ink-primary'
+            className={`nav-link group relative flex h-11 w-full items-center gap-3 rounded-xl px-4 py-2 text-left text-sm font-semibold transition-all duration-150 ${
+              isActive ? 'nav-link-active' : 'text-ink-secondary hover:bg-surface-hover hover:text-ink-primary'
             } ${!mobile && collapsed ? 'justify-center px-0' : ''}`}
           >
-            {isActive && (
-              <span aria-hidden="true" className="absolute inset-y-2.5 left-1.5 w-1 rounded-full" style={{ background: 'var(--brand-gradient)' }} />
-            )}
             <Icon aria-hidden="true" size={18} strokeWidth={1.8} className="shrink-0" />
             <span className={!mobile && collapsed ? 'sr-only' : 'flex-1 truncate text-left'}>{item.label}</span>
           </button>
         );
       })}
+      </div>
+      ))}
     </nav>
   );
 

@@ -70,7 +70,7 @@ export function PricingTable({
   return (
     <section className="overflow-hidden rounded-lg border border-line bg-surface-1" aria-label="Pricing comparison">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-        <h2 className="text-sm font-semibold text-ink-primary">Pricing observations</h2>
+        <h2 className="text-sm font-semibold text-ink-primary panel-title">Pricing observations</h2>
         <DataStateBadge state={dataState} updatedAt={updatedAt} compact />
       </div>
       <div className="max-w-full overflow-x-auto focus-visible:outline" tabIndex={0} aria-label="Pricing observations table">

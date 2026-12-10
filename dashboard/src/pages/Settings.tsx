@@ -11,7 +11,7 @@ export const Settings: React.FC = () => {
       <section className="rounded-lg border border-line bg-surface-1 p-5" aria-labelledby="settings-heading">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 id="settings-heading" className="text-lg font-semibold text-ink-primary">Configuration status</h2>
+            <h2 id="settings-heading" className="text-lg font-semibold text-ink-primary panel-title">Configuration status</h2>
             <p className="mt-1 text-sm text-ink-secondary">Read-only status from the existing properties endpoint. No unsupported settings controls are shown.</p>
           </div>
           <DataStateBadge state={properties.dataState} updatedAt={properties.updatedAt} />

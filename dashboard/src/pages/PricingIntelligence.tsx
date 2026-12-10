@@ -159,7 +159,7 @@ export const PricingIntelligence: React.FC = () => {
       <section className="rounded-lg border border-line bg-surface-1 p-4 sm:p-5" aria-labelledby="pricing-intelligence-heading">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 id="pricing-intelligence-heading" className="text-lg font-semibold text-ink-primary">
+            <h2 id="pricing-intelligence-heading" className="text-lg font-semibold text-ink-primary panel-title">
               Website pricing against OTA rates
             </h2>
             <p className="mt-1 text-sm text-ink-secondary">
@@ -182,7 +182,7 @@ export const PricingIntelligence: React.FC = () => {
       <section className="overflow-hidden rounded-lg border border-line bg-surface-1" aria-label="Pricing intelligence comparison table">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div>
-            <h3 className="text-sm font-semibold text-ink-primary">Capture-level comparison</h3>
+            <h3 className="text-sm font-semibold text-ink-primary panel-title">Capture-level comparison</h3>
             <p className="mt-1 text-xs text-ink-secondary">
               {formatNumber(rows.length)} property/check-in comparisons from {formatNumber(request.data.length)} returned pricing observations (up to 10,000 per request). Use the scroll buttons or Shift+mouse wheel to view all columns.
             </p>
