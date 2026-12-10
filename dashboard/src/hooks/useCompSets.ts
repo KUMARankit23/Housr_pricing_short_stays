@@ -1,30 +1,41 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePropertyFilter } from './propertyFilterContext';
-import { apiGetShared } from '../services/api';
+import { apiGetShared, readPersisted } from '../services/api';
 import { normalizeCompPrices, normalizeCompSets, type CompPrice, type Competitor, type RateRule } from '../lib/compAnalytics';
 import { addDays, todayIST } from '../lib/stayDate';
 
 const REFRESH_MS = 2 * 60_000;
 /** Competitor prices are loaded for this many past nights (plus future nights already captured). */
 export const COMP_HISTORY_DAYS = 90;
+const compPricingPath = () => `/comp-pricing?fromDate=${addDays(todayIST(), -COMP_HISTORY_DAYS)}&limit=10000`;
 
 /** Comp sets (competitors + rate rules) and competitor price captures, refreshed while visible. */
 export function useCompSets() {
   const filter = usePropertyFilter();
-  const [competitors, setCompetitors] = useState<Competitor[]>([]);
-  const [rules, setRules] = useState<RateRule[]>([]);
-  const [prices, setPrices] = useState<CompPrice[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Starts from the copy saved in this browser (instant), then loads fresh data.
+  const [saved] = useState(() => {
+    const s = readPersisted('/comp-sets');
+    if (!s) return null;
+    const p = readPersisted(compPricingPath());
+    try {
+      return { sets: normalizeCompSets(s.json), prices: p ? normalizeCompPrices(p.json) : [], at: p ? Math.min(s.at, p.at) : s.at };
+    } catch {
+      return null;
+    }
+  });
+  const [competitors, setCompetitors] = useState<Competitor[]>(() => saved?.sets.competitors ?? []);
+  const [rules, setRules] = useState<RateRule[]>(() => saved?.sets.rules ?? []);
+  const [prices, setPrices] = useState<CompPrice[]>(() => saved?.prices ?? []);
+  const [loading, setLoading] = useState(!saved);
   const [error, setError] = useState<string | null>(null);
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(() => (saved ? new Date(saved.at).toISOString() : null));
 
   /** `fresh`: a Reload skips the few-seconds shared answer. */
   const load = useCallback(async (fresh = false) => {
     try {
-      const from = addDays(todayIST(), -COMP_HISTORY_DAYS);
       const [s, p] = await Promise.all([
-        apiGetShared('/comp-sets', { fresh }),
-        apiGetShared(`/comp-pricing?fromDate=${from}&limit=10000`, { fresh })
+        apiGetShared('/comp-sets', { fresh, persist: true }),
+        apiGetShared(compPricingPath(), { fresh, persist: true })
       ]);
       if (!s.ok) throw new Error(`Comp sets unavailable (${s.status})`);
       const sets = normalizeCompSets(await s.json());

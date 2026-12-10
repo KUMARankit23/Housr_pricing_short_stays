@@ -8,7 +8,7 @@
 
 import { PricingRecord, PropertyPricing } from '../types/pricing';
 import { Property } from '../types/property';
-import { apiFetch, apiGetShared } from './api';
+import { apiFetch, apiGetShared, readPersisted } from './api';
 
 function normalizeSoldOut(value: unknown): PricingRecord['soldOut'] {
   const status = String(value ?? '').trim().toUpperCase();
@@ -76,12 +76,40 @@ async function getPricingRecords(filters?: {
   const unfiltered = !filters || Object.values(filters).every(value => !value);
   if (unfiltered) {
     if (!fresh && pricingCache && Date.now() - pricingCache.at < PRICING_CACHE_MS) return pricingCache.promise;
-    const promise = fetchPricingRecords({ limit: PRICING_ROW_LIMIT });
+    const promise = fetchPricingRecords({ limit: PRICING_ROW_LIMIT }, { fresh, persist: true });
     pricingCache = { at: Date.now(), promise };
     promise.catch(() => { pricingCache = null; });
     return promise;
   }
   return fetchPricingRecords(filters);
+}
+
+/** The full pricing list (what every page uses). Saved in the browser for an instant next visit. */
+export const PRICING_PATH = `/pricing?limit=${PRICING_ROW_LIMIT}`;
+
+/** Transform from snake_case (Apps Script) to camelCase (React). */
+function parsePricing(data: unknown): PricingRecord[] {
+  if (!Array.isArray(data)) throw new APIError('Invalid pricing response.');
+  return data.map((record: any) => ({
+    capturedAt: record.captured_at,
+    checkin: record.checkin,
+    checkout: record.checkout,
+    property: record.property,
+    city: record.city,
+    site: record.site,
+    plan: record.plan,
+    listed: record.listed,
+    propertyDiscount: record.property_discount,
+    afterDiscount: record.after_discount,
+    couponName: record.coupon_name,
+    couponAmount: record.coupon_amount,
+    taxes: record.taxes,
+    final: record.final,
+    computedTotal: record.computed_total,
+    mismatch: record.mismatch,
+    soldOut: normalizeSoldOut(record.sold_out),
+    loggedIn: record.logged_in
+  } as PricingRecord));
 }
 
 async function fetchPricingRecords(filters?: {
@@ -91,7 +119,7 @@ async function fetchPricingRecords(filters?: {
   fromDate?: string;
   toDate?: string;
   limit?: number;
-}): Promise<PricingRecord[]> {
+}, { fresh = false, persist = false }: { fresh?: boolean; persist?: boolean } = {}): Promise<PricingRecord[]> {
   try {
     // Build query parameters
     const params = new URLSearchParams();
@@ -102,30 +130,9 @@ async function fetchPricingRecords(filters?: {
     if (filters?.toDate) params.append('toDate', filters.toDate);
     if (filters?.limit) params.append('limit', String(filters.limit));
 
-    const response = await apiFetch(`/pricing${params.toString() ? `?${params}` : ''}`);
-    const data = await handleResponse(response);
-
-    // Transform from snake_case (Apps Script) to camelCase (React)
-    return data.map((record: any) => ({
-      capturedAt: record.captured_at,
-      checkin: record.checkin,
-      checkout: record.checkout,
-      property: record.property,
-      city: record.city,
-      site: record.site,
-      plan: record.plan,
-      listed: record.listed,
-      propertyDiscount: record.property_discount,
-      afterDiscount: record.after_discount,
-      couponName: record.coupon_name,
-      couponAmount: record.coupon_amount,
-      taxes: record.taxes,
-      final: record.final,
-      computedTotal: record.computed_total,
-      mismatch: record.mismatch,
-      soldOut: normalizeSoldOut(record.sold_out),
-      loggedIn: record.logged_in
-    } as PricingRecord));
+    const path = `/pricing${params.toString() ? `?${params}` : ''}`;
+    const response = await (persist ? apiGetShared(path, { fresh, persist }) : apiFetch(path));
+    return parsePricing(await handleResponse(response));
   } catch (err) {
     console.error('Error fetching pricing records:', err);
     throw err;
@@ -136,6 +143,53 @@ async function fetchPricingRecords(filters?: {
 // PROPERTIES
 // ============================================================================
 
+/** Property_Master rows from Apps Script format to React format. */
+function parseProperties(data: unknown): Property[] {
+  if (!Array.isArray(data)) {
+    throw new APIError('Invalid properties response.');
+  }
+
+  return data.map((value: unknown) => {
+    const prop = typeof value === 'object' && value !== null
+      ? value as Record<string, unknown>
+      : {};
+    const activeValue = prop.is_active;
+    const active = typeof activeValue === 'boolean'
+      ? activeValue
+      : typeof activeValue === 'string' && ['true', 'yes', '1'].includes(activeValue.trim().toLowerCase())
+        ? true
+        : typeof activeValue === 'string' && ['false', 'no', '0'].includes(activeValue.trim().toLowerCase())
+          ? false
+          : null;
+
+    return {
+      id: String(prop.property_id ?? ''),
+      name: String(prop.property_name ?? ''),
+      city: String(prop.city ?? ''),
+      active,
+      housrUrl: nullableString(prop.housr_url),
+      mmtUrl: nullableString(prop.makemytrip_url),
+      goibiboUrl: nullableString(prop.goibibo_url),
+      housrPropertyId: nullableIdentifier(prop.housr_property_id),
+      makemytripId: nullableIdentifier(prop.makemytrip_id),
+      goibiboId: nullableIdentifier(prop.goibibo_id),
+      createdAt: nullableString(prop.created_at),
+      updatedAt: nullableString(prop.updated_at),
+      notes: nullableString(prop.notes)
+    } satisfies Property;
+  });
+}
+
+/** Pricing / properties last saved in this browser (shown at once while fresh data loads), or null. */
+function cachedPricingRecords(): { data: PricingRecord[]; at: number } | null {
+  const saved = readPersisted(PRICING_PATH);
+  try { return saved ? { data: parsePricing(saved.json), at: saved.at } : null; } catch { return null; }
+}
+function cachedProperties(): { data: Property[]; at: number } | null {
+  const saved = readPersisted('/properties');
+  try { return saved ? { data: parseProperties(saved.json), at: saved.at } : null; } catch { return null; }
+}
+
 /**
  * Fetch all properties from Property_Master sheet
  * 
@@ -143,43 +197,8 @@ async function fetchPricingRecords(filters?: {
  */
 async function getProperties({ fresh = false }: { fresh?: boolean } = {}): Promise<Property[]> {
   try {
-    const response = await apiGetShared('/properties', { fresh });
-    const data = await handleResponse(response);
-
-    // Transform from Apps Script format to React format
-    if (!Array.isArray(data)) {
-      throw new APIError('Invalid properties response.');
-    }
-
-    return data.map((value: unknown) => {
-      const prop = typeof value === 'object' && value !== null
-        ? value as Record<string, unknown>
-        : {};
-      const activeValue = prop.is_active;
-      const active = typeof activeValue === 'boolean'
-        ? activeValue
-        : typeof activeValue === 'string' && ['true', 'yes', '1'].includes(activeValue.trim().toLowerCase())
-          ? true
-          : typeof activeValue === 'string' && ['false', 'no', '0'].includes(activeValue.trim().toLowerCase())
-            ? false
-            : null;
-
-      return {
-        id: String(prop.property_id ?? ''),
-        name: String(prop.property_name ?? ''),
-        city: String(prop.city ?? ''),
-        active,
-        housrUrl: nullableString(prop.housr_url),
-        mmtUrl: nullableString(prop.makemytrip_url),
-        goibiboUrl: nullableString(prop.goibibo_url),
-        housrPropertyId: nullableIdentifier(prop.housr_property_id),
-        makemytripId: nullableIdentifier(prop.makemytrip_id),
-        goibiboId: nullableIdentifier(prop.goibibo_id),
-        createdAt: nullableString(prop.created_at),
-        updatedAt: nullableString(prop.updated_at),
-        notes: nullableString(prop.notes)
-      } satisfies Property;
-    });
+    const response = await apiGetShared('/properties', { fresh, persist: true });
+    return parseProperties(await handleResponse(response));
   } catch (err) {
     console.error('Error fetching properties:', err);
     throw err;
@@ -331,6 +350,8 @@ async function deleteProperty(_id: string): Promise<{ ok: boolean; message: stri
 export const sheetsApi = {
   getPricingRecords,
   getProperties,
+  cachedPricingRecords,
+  cachedProperties,
   getLatestPropertyPricing,
   getPricingTrends,
   addProperty,

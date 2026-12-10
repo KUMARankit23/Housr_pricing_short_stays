@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePropertyFilter } from './propertyFilterContext';
-import { apiGetShared } from '../services/api';
+import { apiGetShared, readPersisted } from '../services/api';
 import { normalizeHistory, normalizeLog, type RatingPoint, type ReviewLogRow } from '../lib/reviewAnalytics';
 
 const REFRESH_MS = 5 * 60_000;
@@ -8,16 +8,22 @@ const REFRESH_MS = 5 * 60_000;
 /** Full review log + rating history (refreshed every 5 minutes while visible). */
 export function useReviewHistory() {
   const filter = usePropertyFilter();
-  const [log, setLog] = useState<ReviewLogRow[]>([]);
-  const [history, setHistory] = useState<RatingPoint[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Starts from the copy saved in this browser (instant), then loads fresh data.
+  const [saved] = useState(() => {
+    const l = readPersisted('/reviews/log');
+    const h = readPersisted('/ratings/history');
+    return l && h ? { log: normalizeLog(Array.isArray(l.json) ? l.json : []), history: normalizeHistory(Array.isArray(h.json) ? h.json : []), at: Math.min(l.at, h.at) } : null;
+  });
+  const [log, setLog] = useState<ReviewLogRow[]>(() => saved?.log ?? []);
+  const [history, setHistory] = useState<RatingPoint[]>(() => saved?.history ?? []);
+  const [loading, setLoading] = useState(!saved);
   const [error, setError] = useState<string | null>(null);
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(() => (saved ? new Date(saved.at).toISOString() : null));
 
   /** `fresh`: a Reload skips the few-seconds shared answer. */
   const load = useCallback(async (fresh = false) => {
     try {
-      const [l, h] = await Promise.all([apiGetShared('/reviews/log', { fresh }), apiGetShared('/ratings/history', { fresh })]);
+      const [l, h] = await Promise.all([apiGetShared('/reviews/log', { fresh, persist: true }), apiGetShared('/ratings/history', { fresh, persist: true })]);
       if (!l.ok || !h.ok) throw new Error(`Review data unavailable (${l.status}/${h.status})`);
       const [lj, hj]: unknown[] = await Promise.all([l.json(), h.json()]);
       setLog(normalizeLog(Array.isArray(lj) ? lj : []));

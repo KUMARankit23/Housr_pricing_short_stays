@@ -68,15 +68,31 @@ function normalizeProperty(value: unknown): PropertyView {
   };
 }
 
-/** Pricing rows, narrowed to the property chosen in the header search (if any). */
+function pricingState(records: PricingRecord[]): DataState {
+  return records.length === 0 ? 'UNAVAILABLE' : hasIncompletePricingData(records) ? 'INCOMPLETE' : 'LIVE';
+}
+
+function propertiesState(properties: PropertyView[]): DataState {
+  return properties.length === 0
+    ? 'UNAVAILABLE'
+    : properties.some(property => !property.id || !property.name || !property.city || property.active === null)
+      ? 'INCOMPLETE'
+      : 'LIVE';
+}
+
+/**
+ * Pricing rows, narrowed to the property chosen in the header search (if any).
+ * Starts from the copy saved in this browser (instant), then loads fresh data.
+ */
 export function usePricingRecords(): RemoteData<PricingRecord[]> {
   const filter = usePropertyFilter();
   const requestInFlight = useRef(false);
-  const [data, setData] = useState<PricingRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [saved] = useState(() => sheetsApi.cachedPricingRecords());
+  const [data, setData] = useState<PricingRecord[]>(() => saved?.data ?? []);
+  const [loading, setLoading] = useState(!saved);
   const [error, setError] = useState<Error | null>(null);
-  const [dataState, setDataState] = useState<DataState>('UNAVAILABLE');
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [dataState, setDataState] = useState<DataState>(() => (saved ? pricingState(saved.data) : 'UNAVAILABLE'));
+  const [updatedAt, setUpdatedAt] = useState<string | null>(() => (saved ? new Date(saved.at).toISOString() : null));
   const intervalRef = useRef<number | undefined>(undefined);
 
   const load = useCallback(async (fresh = false) => {
@@ -87,13 +103,7 @@ export function usePricingRecords(): RemoteData<PricingRecord[]> {
       setData(records);
       setError(null);
       setUpdatedAt(new Date().toISOString());
-      setDataState(
-        records.length === 0
-          ? 'UNAVAILABLE'
-          : hasIncompletePricingData(records)
-            ? 'INCOMPLETE'
-            : 'LIVE'
-      );
+      setDataState(pricingState(records));
     } catch (requestError) {
       const normalizedError = requestError instanceof Error
         ? requestError
@@ -157,15 +167,22 @@ export function usePricingRecords(): RemoteData<PricingRecord[]> {
   return { data: visible, loading, error, dataState, updatedAt, retry };
 }
 
-/** Property_Master rows. Narrowed to the chosen property unless `all` is set (the header search needs every property). */
+/**
+ * Property_Master rows. Narrowed to the chosen property unless `all` is set (the header search needs every property).
+ * Starts from the copy saved in this browser (instant), then loads fresh data.
+ */
 export function useProperties({ all = false }: { all?: boolean } = {}): RemoteData<PropertyView[]> {
   const filter = usePropertyFilter();
   const requestInFlight = useRef(false);
-  const [data, setData] = useState<PropertyView[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [saved] = useState(() => {
+    const cached = sheetsApi.cachedProperties();
+    return cached ? { data: cached.data.map(normalizeProperty), at: cached.at } : null;
+  });
+  const [data, setData] = useState<PropertyView[]>(() => saved?.data ?? []);
+  const [loading, setLoading] = useState(!saved);
   const [error, setError] = useState<Error | null>(null);
-  const [dataState, setDataState] = useState<DataState>('UNAVAILABLE');
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [dataState, setDataState] = useState<DataState>(() => (saved ? propertiesState(saved.data) : 'UNAVAILABLE'));
+  const [updatedAt, setUpdatedAt] = useState<string | null>(() => (saved ? new Date(saved.at).toISOString() : null));
   const intervalRef = useRef<number | undefined>(undefined);
 
   const load = useCallback(async (fresh = false) => {
@@ -177,13 +194,7 @@ export function useProperties({ all = false }: { all?: boolean } = {}): RemoteDa
       setData(properties);
       setError(null);
       setUpdatedAt(new Date().toISOString());
-      setDataState(
-        properties.length === 0
-          ? 'UNAVAILABLE'
-          : properties.some(property => !property.id || !property.name || !property.city || property.active === null)
-            ? 'INCOMPLETE'
-            : 'LIVE'
-      );
+      setDataState(propertiesState(properties));
     } catch (requestError) {
       const normalizedError = requestError instanceof Error
         ? requestError
