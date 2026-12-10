@@ -53,7 +53,7 @@ test('outboxAfterSend: saved -> removed; network error -> back off and retry; re
 
 test('applySaveResult: updates only the current run; a failed save becomes a normal retry', () => {
   const item = { property: 'X', site: 'housr', url: 'u', status: 'ok', reason: 'saved', attempts: 1, checkin: '2026-12-10' };
-  const state = { items: { 'X|housr': item }, lastRunStart: RUN, enabled: true };
+  const state = { items: { 'X|housr': item }, lastRunStart: RUN, runWindow: A.makeRunWindow(NOW - 60000) };
   const entry = { id: 'cap1', key: 'X|housr', runId: RUN, bestEffort: false };
   assert.equal(A.applySaveResult(state, null, NOW), state.items);
   assert.equal(A.applySaveResult(state, { entry: { ...entry, runId: 1 }, ok: false }, NOW), state.items, 'older run: untouched');
@@ -64,8 +64,11 @@ test('applySaveResult: updates only the current run; a failed save becomes a nor
   assert.equal(failed.status, 'retry'); assert.equal(failed.reason, 'save_failed');
   assert.equal(failed.attempts, 1, 'the failed save replaces the capture as that attempt');
   assert.equal(failed.checkin, '2026-12-10');
-  const off = A.applySaveResult({ ...state, enabled: false }, { entry, ok: false }, NOW)['X|housr'];
-  assert.equal(off.status, 'failed', 'no retries while switched off');
+  assert.equal(failed.retryAt, NOW + 10 * 60000, 'manual-run retry policy');
+  const off = A.applySaveResult({ ...state, runWindow: null }, { entry, ok: false }, NOW)['X|housr'];
+  assert.equal(off.status, 'failed', 'no retries without an open run window');
+  const stopped = A.applySaveResult({ ...state, runWindow: { ...state.runWindow, endMs: NOW } }, { entry, ok: false }, NOW)['X|housr'];
+  assert.equal(stopped.status, 'failed', 'no retries after Stop run');
 });
 
 test('postCapture marks network failures as transient and sheet rejections as final', async () => {

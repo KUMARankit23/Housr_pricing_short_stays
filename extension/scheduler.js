@@ -79,7 +79,7 @@
 
   const randIn = (min, max, rand) => min + Math.floor((rand == null ? Math.random() : rand) * (max - min + 1));
 
-  /** Rest (ms) for `site` after one of its pages, given the window policy and the site's slowdown. */
+  /** Rest (ms) for `site` after one of its pages, given the run policy (AutoCore.policyAt) and the site's slowdown. */
   S.gapMs = (site, policy, pace, rand) => {
     if (site === "housr") return randIn(S.HOUSR_GAP_MS[0], S.HOUSR_GAP_MS[1], rand);
     const slowdown = (pace && pace[site] && pace[site].slowdown) || 1;
@@ -133,7 +133,7 @@
    * @param {object} p.pace           { [site]: { readyAt, slowdown } }
    * @param {object} p.cooldowns      { [site]: untilMs } (site paused after a block)
    * @param {number} p.nowMs
-   * @param {boolean} p.retriesAllowed false when the run is switched off or outside a window
+   * @param {boolean} p.retriesAllowed false outside the run window (closed or stopped)
    * @returns {{ next: object|null, fromQueue?: boolean, readyAt?: number }}
    *          next = item to load now; otherwise readyAt = when something becomes loadable (or undefined).
    */

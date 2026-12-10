@@ -15,6 +15,8 @@ import { Loader } from './components/auth/Loader'
 import { SignIn } from './components/auth/SignIn'
 import { useAuth, setOn401Handler } from './hooks/useAuth'
 import { StayDateProvider } from './hooks/useStayDate'
+import { PropertyFilterProvider } from './hooks/usePropertyFilter'
+import { PropertyFilterBar } from './components/layout/PropertyFilterBar'
 import type { PriceGapRow } from './lib/metrics'
 import { PAGES, isPageId, pageFromHash, type PageId } from './lib/pageMeta'
 import { useNavHistory } from './hooks/useNavHistory'
@@ -133,6 +135,7 @@ const App: FC = () => {
   // Authenticated - show dashboard
   return (
     <StayDateProvider>
+    <PropertyFilterProvider>
     <div className="flex h-screen bg-canvas">
       <Sidebar currentPage={currentPage} onPageChange={handlePageChange} />
       <div className="flex-1 flex flex-col overflow-hidden">
@@ -140,17 +143,19 @@ const App: FC = () => {
           title={page.title}
           eyebrow={page.group}
           back={back}
-          onJump={handlePageChange}
+          showSearch
           onRefresh={handleRefresh}
           userRole="user"
           onSignOut={handleSignOut}
         />
+        <PropertyFilterBar currentPage={currentPage} onPageChange={handlePageChange} />
         <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <PageIntro key={page.id} page={page} />
           {renderPage()}
         </main>
       </div>
     </div>
+    </PropertyFilterProvider>
     </StayDateProvider>
   )
 }

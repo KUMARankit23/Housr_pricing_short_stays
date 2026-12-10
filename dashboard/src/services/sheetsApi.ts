@@ -8,7 +8,7 @@
 
 import { PricingRecord, PropertyPricing } from '../types/pricing';
 import { Property } from '../types/property';
-import { apiFetch } from './api';
+import { apiFetch, apiGetShared } from './api';
 
 function normalizeSoldOut(value: unknown): PricingRecord['soldOut'] {
   const status = String(value ?? '').trim().toUpperCase();
@@ -60,7 +60,7 @@ async function handleResponse(response: Response) {
  */
 // Several components ask for the full pricing list at once; share one request for a few seconds.
 let pricingCache: { at: number; promise: Promise<PricingRecord[]> } | null = null;
-const PRICING_CACHE_MS = 5_000;
+const PRICING_CACHE_MS = 15_000;
 /** Forget the shared pricing request (tests; anything that must not see another session's rows). */
 export function clearPricingCache(): void { pricingCache = null; }
 // The Apps Script returns 1000 rows unless told otherwise; the backend accepts 1–10000.
@@ -72,10 +72,10 @@ async function getPricingRecords(filters?: {
   site?: 'housr' | 'makemytrip' | 'goibibo';
   fromDate?: string;
   toDate?: string;
-}): Promise<PricingRecord[]> {
+}, { fresh = false }: { fresh?: boolean } = {}): Promise<PricingRecord[]> {
   const unfiltered = !filters || Object.values(filters).every(value => !value);
   if (unfiltered) {
-    if (pricingCache && Date.now() - pricingCache.at < PRICING_CACHE_MS) return pricingCache.promise;
+    if (!fresh && pricingCache && Date.now() - pricingCache.at < PRICING_CACHE_MS) return pricingCache.promise;
     const promise = fetchPricingRecords({ limit: PRICING_ROW_LIMIT });
     pricingCache = { at: Date.now(), promise };
     promise.catch(() => { pricingCache = null; });
@@ -141,9 +141,9 @@ async function fetchPricingRecords(filters?: {
  * 
  * @returns Array of properties with metadata
  */
-async function getProperties(): Promise<Property[]> {
+async function getProperties({ fresh = false }: { fresh?: boolean } = {}): Promise<Property[]> {
   try {
-    const response = await apiFetch('/properties');
+    const response = await apiGetShared('/properties', { fresh });
     const data = await handleResponse(response);
 
     // Transform from Apps Script format to React format

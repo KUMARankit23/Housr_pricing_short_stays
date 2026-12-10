@@ -164,6 +164,8 @@ export interface CompEntry {
   status: EntryStatus;
   price: number | null;
   final: number | null;
+  /** Price after visible discounts, before tax (shown next to the compared price). */
+  pretax: number | null;
   listed: number | null;
   capturedAt: string | null;
   /** Minutes between this capture and Housr's capture of the same night and OTA. */
@@ -180,6 +182,8 @@ export interface HousrEntry {
   status: Exclude<EntryStatus, 'no_link'>;
   price: number | null;
   final: number | null;
+  /** Before tax: what the rate rules' floor, ceiling and suggested price are set in. */
+  pretax: number | null;
   capturedAt: string | null;
   rating: number | null;
   ratingsCount: number | null;
@@ -292,6 +296,7 @@ export function compSnapshot(input: SnapshotInput): CompSnapshot {
     status: !housrLatest ? 'no_data' : housrSold ? 'sold_out' : housrPrice == null ? 'no_data' : 'available',
     price: housrPrice,
     final: housrLatest && !housrSold ? housrLatest.final ?? null : null,
+    pretax: housrLatest && !housrSold ? priceOn(housrLatest, 'pretax') : null,
     capturedAt: housrLatest?.capturedAt ?? null,
     rating: housrRating?.rating ?? null,
     ratingsCount: housrRating?.ratings_count ?? null
@@ -311,7 +316,7 @@ export function compSnapshot(input: SnapshotInput): CompSnapshot {
     const gap = price != null && housr.price != null ? housr.price - price : null;
     return {
       compId: c.compId, competitor: c.competitor, role: c.role, locality: c.locality, product: c.product,
-      status, price, final: cap && !cap.soldOut ? cap.final : null, listed: cap?.listed ?? null,
+      status, price, final: cap && !cap.soldOut ? cap.final : null, pretax: cap && !cap.soldOut ? priceOn(cap, 'pretax') : null, listed: cap?.listed ?? null,
       capturedAt: cap?.capturedAt ?? null,
       minutesFromHousr: capMs != null && housrMs != null ? Math.round(Math.abs(capMs - housrMs) / 60000) : null,
       rating: live?.rating ?? c.baselineRating, ratingsCount: live ? live.ratingsCount : c.baselineReviews,
@@ -341,9 +346,11 @@ export function compSnapshot(input: SnapshotInput): CompSnapshot {
     medianRating: medRating,
     ratingGap: housr.rating != null && medRating != null ? housr.rating - medRating : null,
     higherRated: housr.rating != null ? compRatings.filter(r => r > housr.rating!).length : 0,
+    // The index can be on either basis, but floor, ceiling and the suggested price are always before
+    // tax: that is how the rate rules are set and how the price is entered on the OTA.
     action: suggestAction({
-      index, target: rule.targetIndex, soldOut, price: housr.price,
-      floor: basis === 'pretax' ? rule.floor : null, ceiling: basis === 'pretax' ? rule.ceiling : null,
+      index, target: rule.targetIndex, soldOut, price: housr.pretax,
+      floor: rule.floor, ceiling: rule.ceiling,
       maxChange: rule.maxChangeSlot, housrSoldOut: housr.status === 'sold_out'
     })
   };

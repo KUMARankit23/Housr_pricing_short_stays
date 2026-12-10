@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'net';
-import { createAppsScriptClient, AppsScriptError, REQUEST_TIMEOUT_MS } from '../lib/appsScript.js';
+import { createAppsScriptClient, AppsScriptError, FIRST_READ_TIMEOUT_MS, READ_RETRIES, REQUEST_TIMEOUT_MS } from '../lib/appsScript.js';
 import { jsonResponse, delayed } from './helpers.mjs';
 
 const URL_ = 'https://script.google.com/macros/s/unit/exec';
@@ -161,7 +161,63 @@ describe('read', () => {
     assert.equal(err.status, 502);
   });
 
-  test('default timeout is 20 s', () => assert.equal(REQUEST_TIMEOUT_MS, 20_000));
+  test('reads: 8 s first attempt, one 12 s retry; writes: 12 s', () => {
+    assert.equal(FIRST_READ_TIMEOUT_MS, 8_000);
+    assert.equal(REQUEST_TIMEOUT_MS, 12_000);
+    assert.equal(READ_RETRIES, 1);
+  });
+
+  test('a stalled first read is abandoned at the first-attempt limit and retried', async () => {
+    const limits = [];
+    let n = 0;
+    const fetchImpl = (url, init) => {
+      limits.push(init.signal);
+      if (n++ === 0) return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+      return Promise.resolve(jsonResponse({ ok: true, data: ['ok'] }));
+    };
+    const api = createAppsScriptClient({ url: URL_, token: TOKEN, fetchImpl, timeoutMs: 200 });
+    const started = Date.now();
+    const keepAlive = setInterval(() => undefined, 20); // AbortSignal.timeout timers do not hold the event loop open
+    try {
+      assert.deepEqual(await api.read('pricing'), ['ok']);
+    } finally {
+      clearInterval(keepAlive);
+    }
+    assert.equal(limits.length, 2);
+    assert.ok(Date.now() - started < 1000);
+  });
+
+  test('a read retries once after a 5xx, 429, network error or timeout, then succeeds', async () => {
+    const failures = [
+      () => new Response('boom', { status: 500 }),
+      () => new Response('slow down', { status: 429 }),
+      () => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })),
+      () => Promise.reject(Object.assign(new Error('timed out'), { name: 'TimeoutError' }))
+    ];
+    for (const fail of failures) {
+      let n = 0;
+      const { api, calls } = client(() => (n++ === 0 ? fail() : jsonResponse({ ok: true, data: ['row'] })));
+      assert.deepEqual(await api.read('properties'), ['row']);
+      assert.equal(calls.length, 2);
+    }
+  });
+
+  test('a read gives up after the retry; answers that would repeat (4xx, non-JSON, rejected) are not retried', async () => {
+    const always500 = client(() => new Response('boom', { status: 500 }));
+    await assert.rejects(always500.api.read('properties'), AppsScriptError);
+    assert.equal(always500.calls.length, 2);
+    for (const respond of [() => new Response('nope', { status: 403 }), () => new Response('<html>'), () => jsonResponse({ ok: false, error: 'bad token' })]) {
+      const { api, calls } = client(respond);
+      await assert.rejects(api.read('properties'), AppsScriptError);
+      assert.equal(calls.length, 1);
+    }
+  });
+
+  test('writes are never retried (they are not idempotent)', async () => {
+    const { api, calls } = client(() => new Response('boom', { status: 500 }));
+    await assert.rejects(api.write('addProperty', { property_name: 'P' }), AppsScriptError);
+    assert.equal(calls.length, 1);
+  });
 });
 
 describe('write', () => {

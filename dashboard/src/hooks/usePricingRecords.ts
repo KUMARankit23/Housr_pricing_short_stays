@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePropertyFilter } from './propertyFilterContext';
 import { sheetsApi } from '../services/sheetsApi';
 import type { PricingRecord } from '../types/pricing';
 import { hasIncompletePricingData } from '../lib/metrics';
@@ -67,7 +68,9 @@ function normalizeProperty(value: unknown): PropertyView {
   };
 }
 
+/** Pricing rows, narrowed to the property chosen in the header search (if any). */
 export function usePricingRecords(): RemoteData<PricingRecord[]> {
+  const filter = usePropertyFilter();
   const requestInFlight = useRef(false);
   const [data, setData] = useState<PricingRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -76,11 +79,11 @@ export function usePricingRecords(): RemoteData<PricingRecord[]> {
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const intervalRef = useRef<number | undefined>(undefined);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     if (requestInFlight.current) return;
     requestInFlight.current = true;
     try {
-      const records = await withTimeout(sheetsApi.getPricingRecords(), 'Pricing');
+      const records = await withTimeout(sheetsApi.getPricingRecords(undefined, { fresh }), 'Pricing');
       setData(records);
       setError(null);
       setUpdatedAt(new Date().toISOString());
@@ -108,7 +111,7 @@ export function usePricingRecords(): RemoteData<PricingRecord[]> {
     if (requestInFlight.current) return;
     setLoading(true);
     setError(null);
-    await load();
+    await load(true);
   }, [load]);
 
   useEffect(() => {
@@ -147,10 +150,16 @@ export function usePricingRecords(): RemoteData<PricingRecord[]> {
     };
   }, [load]);
 
-  return { data, loading, error, dataState, updatedAt, retry };
+  const visible = useMemo(
+    () => (filter.selected ? data.filter(record => filter.matches(record.property, record.city)) : data),
+    [data, filter]
+  );
+  return { data: visible, loading, error, dataState, updatedAt, retry };
 }
 
-export function useProperties(): RemoteData<PropertyView[]> {
+/** Property_Master rows. Narrowed to the chosen property unless `all` is set (the header search needs every property). */
+export function useProperties({ all = false }: { all?: boolean } = {}): RemoteData<PropertyView[]> {
+  const filter = usePropertyFilter();
   const requestInFlight = useRef(false);
   const [data, setData] = useState<PropertyView[]>([]);
   const [loading, setLoading] = useState(true);
@@ -159,11 +168,11 @@ export function useProperties(): RemoteData<PropertyView[]> {
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const intervalRef = useRef<number | undefined>(undefined);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     if (requestInFlight.current) return;
     requestInFlight.current = true;
     try {
-      const response = await withTimeout(sheetsApi.getProperties(), 'Properties');
+      const response = await withTimeout(sheetsApi.getProperties({ fresh }), 'Properties');
       const properties = response.map(normalizeProperty);
       setData(properties);
       setError(null);
@@ -192,7 +201,7 @@ export function useProperties(): RemoteData<PropertyView[]> {
     if (requestInFlight.current) return;
     setLoading(true);
     setError(null);
-    await load();
+    await load(true);
   }, [load]);
 
   useEffect(() => {
@@ -231,5 +240,9 @@ export function useProperties(): RemoteData<PropertyView[]> {
     };
   }, [load]);
 
-  return { data, loading, error, dataState, updatedAt, retry };
+  const visible = useMemo(
+    () => (all || !filter.selected ? data : data.filter(property => filter.matches(property.name, property.city))),
+    [data, filter, all]
+  );
+  return { data: visible, loading, error, dataState, updatedAt, retry };
 }

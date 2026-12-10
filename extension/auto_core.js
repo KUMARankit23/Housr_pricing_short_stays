@@ -1,29 +1,24 @@
-// Pure logic for scheduled ("automatic") price collection.
+// Pure logic for price collection runs. A run starts ONLY when the user presses "Run now" in the
+// popup: there is no schedule. A run's retries belong to its run window (RUN_WINDOW_MINUTES from
+// the moment Run now was pressed); the window is stored in state and passed in explicitly.
 // Loaded by background.js via importScripts (sets self.AutoCore) and by Node tests via require().
 // No chrome.* calls in here: everything that touches the browser is injected.
 (function (root) {
   const A = {};
 
   // ---------------------------------------------------------------------------
-  // Schedule constants
+  // Run constants
   // ---------------------------------------------------------------------------
-  A.FULL_RUN_MINUTES = 180;          // (legacy) length of one collection window
-  // Daily collection windows in India time (minutes after midnight IST).
-  // One full run starts at each window's start; its retries must finish inside the window.
-  A.RUN_WINDOWS = [
-    { start: 10 * 60, end: 13 * 60, label: "10 AM – 1 PM",
-      retryDelayMinutes: 20, maxRetries: 2, gapMinMs: 20000, gapMaxMs: 40000 },
-    // 1 PM is the priority run: faster pace and more persistent retries until 4 PM.
-    { start: 13 * 60, end: 16 * 60, label: "1 PM – 4 PM", priority: true,
-      retryDelayMinutes: 10, maxRetries: 6, gapMinMs: 12000, gapMaxMs: 25000 }
-  ];
-  // If Chrome was closed at a window's start, still run later in that window,
-  // but only if at least this much of the window is left.
-  A.MIN_MINUTES_LEFT_TO_START = 45;
+  // Retries of a run may happen up to this long after Run now was pressed.
+  A.RUN_WINDOW_MINUTES = 180;
+  // Retry and pace settings while a run window is open: retry every 10 min (max 6), MakeMyTrip
+  // pages 12-25 s apart (Goibibo x2, see scheduler.js).
+  A.RUN_POLICY = Object.freeze({ retryDelayMinutes: 10, maxRetries: 6, gapMinMs: 12000, gapMaxMs: 25000 });
+  // Defaults outside an open run window.
   A.RETRY_DELAY_MINUTES = 20;        // failed item retried 20 min later
-  A.MAX_RETRIES = 2;                 // at most 2 retries per item per full run
-  // Rest between two pages of the SAME MakeMyTrip/Goibibo site (outside a window; inside one the
-  // window's gapMinMs..gapMaxMs apply). Housr's own site has a shorter gap: see scheduler.js.
+  A.MAX_RETRIES = 2;                 // at most 2 retries per item per run
+  // Rest between two pages of the SAME MakeMyTrip/Goibibo site (outside a run window; inside one
+  // RUN_POLICY applies). Housr's own site has a shorter gap: see scheduler.js.
   A.GAP_MIN_MS = 20000;
   A.GAP_MAX_MS = 40000;
   A.LOAD_TIMEOUT_MS = 60000;         // tab must reach status "complete" within this
@@ -59,7 +54,7 @@
   };
 
   // If true, an item only counts as saved when the page URL after loading still carries the
-  // scheduled check-in date (parsed by Parse.parseDates). Protects against a site silently
+  // requested check-in date (parsed by Parse.parseDates). Protects against a site silently
   // dropping our dates and showing a price for some other night.
   A.REQUIRE_DATES_IN_FINAL_URL = true;
 
@@ -78,69 +73,78 @@
   };
 
   // ---------------------------------------------------------------------------
-  // Collection windows (IST)
+  // Run window: { startMs, endMs, slot, label }, created when Run now is pressed.
   // ---------------------------------------------------------------------------
-  const istMidnightMs = (nowMs) => {
-    const ist = nowMs + IST_OFFSET_MS;
-    return ist - (((ist % 86400000) + 86400000) % 86400000) - IST_OFFSET_MS;
+  A.makeRunWindow = (startMs) => ({
+    startMs, endMs: startMs + A.RUN_WINDOW_MINUTES * 60000, slot: `manual#${startMs}`, label: "Manual run"
+  });
+
+  /** runWindow if nowMs is inside it, otherwise null (no window, or it has closed). */
+  A.windowAt = (nowMs, runWindow) => {
+    const w = runWindow;
+    if (!w || typeof w.startMs !== "number" || typeof w.endMs !== "number") return null;
+    return nowMs >= w.startMs && nowMs < w.endMs ? w : null;
   };
 
-  /** The window containing nowMs: { index, startMs, endMs, slot } or null. */
-  A.windowAt = (nowMs) => {
-    const midnight = istMidnightMs(nowMs);
-    const day = A.istStayDates(nowMs).checkin;
-    for (let i = 0; i < A.RUN_WINDOWS.length; i++) {
-      const w = A.RUN_WINDOWS[i];
-      const startMs = midnight + w.start * 60000;
-      const endMs = midnight + w.end * 60000;
-      if (nowMs >= startMs && nowMs < endMs) return { index: i, startMs, endMs, slot: `${day}#${i}`, label: w.label };
-    }
-    return null;
-  };
+  const windowClosed = (s) => ({ ...s, status: "failed", retryAt: null, reason: s.reason ? `${s.reason} (window closed)` : "window_closed" });
 
-  /** Start time (ms) of the next window that begins strictly after nowMs. */
-  A.nextWindowStart = (nowMs) => {
-    for (let dayOffset = 0; dayOffset < 3; dayOffset++) {
-      const midnight = istMidnightMs(nowMs) + dayOffset * 86400000;
-      for (const w of A.RUN_WINDOWS) {
-        const startMs = midnight + w.start * 60000;
-        if (startMs > nowMs) return startMs;
-      }
-    }
-    return null;
-  };
-
-  /**
-   * Should a scheduled full run start now? Yes when we are inside a window whose run
-   * has not happened yet (lastRunSlot differs) and enough of the window is left.
-   */
-  A.shouldStartScheduledRun = (nowMs, lastRunSlot) => {
-    const w = A.windowAt(nowMs);
-    if (!w || w.slot === lastRunSlot) return null;
-    if (w.endMs - nowMs < A.MIN_MINUTES_LEFT_TO_START * 60000) return null;
-    return w;
-  };
-
-  /** A retry is only allowed if it is still inside the window the attempt happened in. */
-  A.limitRetryToWindow = (rec, nowMs) => {
+  /** A retry is only allowed if it is still inside the open run window. */
+  A.limitRetryToWindow = (rec, nowMs, runWindow) => {
     if (!rec || rec.status !== "retry") return rec;
-    const w = A.windowAt(nowMs);
+    const w = A.windowAt(nowMs, runWindow);
     if (w && rec.retryAt != null && rec.retryAt < w.endMs) return rec;
-    return { ...rec, status: "failed", retryAt: null, reason: rec.reason ? `${rec.reason} (window closed)` : "window_closed" };
+    return windowClosed(rec);
   };
 
-  /** Retries still pending when their window has closed become failures (window closed). */
-  A.expireRetries = (items, nowMs) => {
-    const w = A.windowAt(nowMs);
+  /** Retries still pending when the run window has closed become failures (window closed). */
+  A.expireRetries = (items, nowMs, runWindow) => {
+    const w = A.windowAt(nowMs, runWindow);
     let changed = false;
     const out = {};
     for (const [k, s] of Object.entries(items || {})) {
       if (s && s.status === "retry" && (!w || (s.retryAt != null && s.retryAt >= w.endMs) || (s.at != null && s.at < w.startMs))) {
-        out[k] = { ...s, status: "failed", retryAt: null, reason: s.reason ? `${s.reason} (window closed)` : "window_closed" };
+        out[k] = windowClosed(s);
         changed = true;
       } else out[k] = s;
     }
     return changed ? out : items;
+  };
+
+  // A queue still waiting after the run window has closed is only dropped when the run has also
+  // loaded no page for this long: the run was interrupted (Chrome closed, computer asleep), not
+  // merely long. A live run always finishes its first pass.
+  A.STALE_RUN_MINUTES = 30;
+
+  /**
+   * A run's work after its window has closed: pending retries expire, and queued pages of an
+   * interrupted run (no page for STALE_RUN_MINUTES) are dropped (failed, window closed), so a run
+   * is never resumed hours or days later. Returns { queue, items }, unchanged (same objects) when
+   * there is nothing to close.
+   */
+  A.closeExpiredRun = (state, nowMs) => {
+    const queue = state.queue || [];
+    let items = A.expireRetries(state.items || {}, nowMs, state.runWindow);
+    if (!queue.length || A.windowAt(nowMs, state.runWindow)) return { queue, items };
+    let lastActivity = (state.runWindow && state.runWindow.startMs) || 0;
+    for (const s of Object.values(items)) if (s && s.at != null && s.at > lastActivity) lastActivity = s.at;
+    if (nowMs - lastActivity < A.STALE_RUN_MINUTES * 60000) return { queue, items };
+    items = { ...items };
+    for (const it of queue) {
+      const cur = items[it.key];
+      if (cur && cur.status === "pending") items[it.key] = { ...cur, status: "failed", retryAt: null, reason: "window_closed" };
+    }
+    return { queue: [], items };
+  };
+
+  /**
+   * True while a run still has work the 1-minute tick must look after: queued pages, retries
+   * (pending ones inside the window, or ones that must still be closed off) or unsent rows.
+   * When false the tick alarm is not needed.
+   */
+  A.runWorkPending = (state, nowMs) => {
+    if (!state) return false;
+    if ((state.queue || []).length || (state.outbox || []).length) return true;
+    return Object.values(state.items || {}).some((s) => s && s.status === "retry");
   };
 
   A.formatDate = (iso, format) => {
@@ -168,7 +172,7 @@
     return u.toString();
   };
 
-  // Compare the URL the tab ended on with the scheduled dates.
+  // Compare the URL the tab ended on with the requested dates.
   // Returns null when OK, otherwise a failure reason.
   A.verifyFinalUrlDates = (finalUrl, dates, parseDates) => {
     if (!A.REQUIRE_DATES_IN_FINAL_URL) return null;
@@ -543,16 +547,11 @@
     return best;
   };
 
-  A.fullRunDue = (lastRunStartMs, nowMs) =>
-    !lastRunStartMs || nowMs - lastRunStartMs >= A.FULL_RUN_MINUTES * 60000;
-
   A.lockIsStale = (lock, nowMs) => !lock || !lock.heartbeat || nowMs - lock.heartbeat > A.LOCK_STALE_MS;
 
-  /** Retry/pace settings for the window containing nowMs (defaults outside windows). */
-  A.policyAt = (nowMs) => {
-    const w = A.windowAt(nowMs);
-    return w ? A.RUN_WINDOWS[w.index] : { retryDelayMinutes: A.RETRY_DELAY_MINUTES, maxRetries: A.MAX_RETRIES, gapMinMs: A.GAP_MIN_MS, gapMaxMs: A.GAP_MAX_MS };
-  };
+  /** Retry/pace settings: RUN_POLICY inside the open run window, the defaults outside it. */
+  A.policyAt = (nowMs, runWindow) =>
+    A.windowAt(nowMs, runWindow) ? A.RUN_POLICY : { retryDelayMinutes: A.RETRY_DELAY_MINUTES, maxRetries: A.MAX_RETRIES, gapMinMs: A.GAP_MIN_MS, gapMaxMs: A.GAP_MAX_MS };
 
   A.summarize = (items) => {
     const out = { saved: 0, failed: 0, retry: 0 };
@@ -701,9 +700,8 @@
     if (!cur) return items;
     if (done.ok) return { ...items, [done.entry.key]: { ...cur, reason: done.action } };
     const prev = { ...cur, attempts: Math.max(0, (cur.attempts || 1) - 1) };
-    let rec = A.recordResult(prev, { ok: false, reason: "save_failed", nowMs, policy: A.policyAt(nowMs) });
-    rec = A.limitRetryToWindow(rec, nowMs);
-    if (!state.enabled && rec.status === "retry") rec = { ...rec, status: "failed", retryAt: null };
+    let rec = A.recordResult(prev, { ok: false, reason: "save_failed", nowMs, policy: A.policyAt(nowMs, state.runWindow) });
+    rec = A.limitRetryToWindow(rec, nowMs, state.runWindow);   // no retries once the run window is closed (or stopped)
     return { ...items, [done.entry.key]: { ...rec, checkin: cur.checkin } };
   };
 
@@ -811,9 +809,6 @@
     const entry = { at: nowMs, where: String(where).slice(0, 40), message: String((err && err.message) || err || "unknown").slice(0, 200) };
     return [...(Array.isArray(log) ? log : []), entry].slice(-A.ERROR_LOG_SIZE);
   };
-
-  /** If a scheduled run could not start (e.g. sheet unreachable), try again this soon. */
-  A.RUN_START_RETRY_MINUTES = 5;
 
   if (typeof module !== "undefined" && module.exports) module.exports = A; else root.AutoCore = A;
 })(typeof self !== "undefined" ? self : this);

@@ -23,15 +23,17 @@ test('cooldown: a captcha or block pauses that site only; a save clears it', () 
   assert.equal(c.makemytrip, undefined);
 });
 
-test('expireRetries closes retries left over after the window', () => {
-  const after4 = Date.UTC(2026, 11, 10, 10, 45);
-  const items = { a: { status: 'retry', retryAt: after4 - 60000, at: after4 - 30 * 60000, reason: 'captcha' }, b: { status: 'ok' } };
-  const out = A.expireRetries(items, after4);
+test('expireRetries closes retries left over after the run window', () => {
+  const start = Date.UTC(2026, 11, 10, 7, 30);   // Run now at 1 PM IST
+  const w = A.makeRunWindow(start);
+  const after = w.endMs + 15 * 60000;
+  const items = { a: { status: 'retry', retryAt: after - 60000, at: after - 30 * 60000, reason: 'captcha' }, b: { status: 'ok' } };
+  const out = A.expireRetries(items, after, w);
   assert.equal(out.a.status, 'failed'); assert.equal(out.a.reason, 'captcha (window closed)');
   assert.equal(out.b.status, 'ok');
-  const T = Date.UTC(2026, 11, 10, 8, 0);
+  const T = start + 30 * 60000;
   const live = { a: { status: 'retry', retryAt: T + 60000, at: T - 60000 } };
-  assert.equal(A.expireRetries(live, T), live, 'nothing to change inside the window');
+  assert.equal(A.expireRetries(live, T, w), live, 'nothing to change inside the window');
 });
 
 test('MakeMyTrip redirect from hotel-details to the city listing = not bookable tonight', () => {

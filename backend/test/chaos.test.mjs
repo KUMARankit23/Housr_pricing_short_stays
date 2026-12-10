@@ -160,13 +160,13 @@ describe('Apps Script returns garbage', () => {
 });
 
 describe('intermittent failures and concurrency', () => {
-  test('every other call fails: only 200 / 502, server stays healthy', async () => {
+  test('every other call fails: the read retry absorbs it, every request is 200, server stays healthy', async () => {
     let n = 0;
     const flaky = (url, init) => (n++ % 2 ? new Response('boom', { status: 500 }) : defaultUpstream(url, init));
-    await withApp({ upstream: flaky }, async (local, cookie) => {
+    await withApp({ upstream: flaky, cacheTtlMs: 0 }, async (local, cookie) => {
       const statuses = [];
       for (let i = 0; i < 20; i += 1) statuses.push((await local.request('/api/properties', { cookie })).status);
-      assert.deepEqual([...new Set(statuses)].sort(), [200, 502]);
+      assert.deepEqual([...new Set(statuses)], [200]);
       assert.equal((await local.request('/api/health')).status, 200);
     });
   });

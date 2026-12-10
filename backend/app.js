@@ -12,7 +12,7 @@ import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
-import { createAppsScriptClient } from './lib/appsScript.js';
+import { createAppsScriptClient, READ_RETRIES, REQUEST_TIMEOUT_MS } from './lib/appsScript.js';
 import { createReadCache } from './lib/readCache.js';
 import { createToken, readToken } from './lib/tokens.js';
 import {
@@ -98,8 +98,11 @@ export function createApp(config, {
   now = () => Date.now(),
   requestLimit = 300,
   authAttemptLimit = 10,
-  appsScriptTimeoutMs = 20_000,
-  cacheTtlMs = 60_000
+  appsScriptTimeoutMs = REQUEST_TIMEOUT_MS,
+  appsScriptReadRetries = READ_RETRIES,
+  cacheTtlMs = 60_000,
+  cacheStaleMs = 30 * 60_000,
+  cacheStaleWaitMs = 2_500
 } = {}) {
   const app = express();
   const nowSeconds = () => Math.floor(now() / 1000);
@@ -108,10 +111,17 @@ export function createApp(config, {
     url: config.appsScriptUrl,
     token: config.appsScriptToken,
     fetchImpl,
-    timeoutMs: appsScriptTimeoutMs
+    timeoutMs: appsScriptTimeoutMs,
+    readRetries: appsScriptReadRetries
   });
-  const readCache = createReadCache({ ttlMs: cacheTtlMs, now });
-  const cachedRead = (action, params = {}) => readCache.get(action, params, () => appsScript.read(action, params));
+  const readCache = createReadCache({ ttlMs: cacheTtlMs, staleMs: cacheStaleMs, staleWaitMs: cacheStaleWaitMs, now });
+  /** Cached Apps Script read. X-Data-Cache tells the browser (and anyone debugging) how it was served. */
+  const cachedRead = (action, params = {}, res) => readCache.get(
+    action,
+    params,
+    () => appsScript.read(action, params),
+    status => { if (res && !res.headersSent) res.setHeader('X-Data-Cache', status); }
+  );
   async function writeAndInvalidate(action, body) {
     try {
       return await appsScript.write(action, body);
@@ -323,7 +333,7 @@ export function createApp(config, {
 
   app.get('/api/properties', async (req, res, next) => {
     try {
-      res.json((await cachedRead('properties')) ?? []);
+      res.json((await cachedRead('properties', {}, res)) ?? []);
     } catch (err) {
       next(err);
     }
@@ -331,7 +341,7 @@ export function createApp(config, {
 
   app.get('/api/pricing', withValidation(validatePricingQuery, 'query'), async (req, res, next) => {
     try {
-      res.json((await cachedRead('pricing', req.validated)) ?? []);
+      res.json((await cachedRead('pricing', req.validated, res)) ?? []);
     } catch (err) {
       next(err);
     }
@@ -339,7 +349,7 @@ export function createApp(config, {
 
   app.get('/api/trends', withValidation(validateTrendsQuery, 'query'), async (req, res, next) => {
     try {
-      res.json((await cachedRead('trends', req.validated)) ?? {});
+      res.json((await cachedRead('trends', req.validated, res)) ?? {});
     } catch (err) {
       next(err);
     }
@@ -347,7 +357,7 @@ export function createApp(config, {
 
   app.get('/api/reviews', async (req, res, next) => {
     try {
-      const data = await cachedRead('reviews');
+      const data = await cachedRead('reviews', {}, res);
       res.json(Array.isArray(data) ? data : []);
     } catch (err) {
       next(err);
@@ -367,7 +377,7 @@ export function createApp(config, {
 
   app.get('/api/reviews/log', withValidation(validateHistoryQuery, 'query'), async (req, res, next) => {
     try {
-      res.json(filterHistory(await cachedRead('reviewLog'), req.validated, 'first_seen'));
+      res.json(filterHistory(await cachedRead('reviewLog', {}, res), req.validated, 'first_seen'));
     } catch (err) {
       next(err);
     }
@@ -375,7 +385,7 @@ export function createApp(config, {
 
   app.get('/api/ratings/history', withValidation(validateHistoryQuery, 'query'), async (req, res, next) => {
     try {
-      res.json(filterHistory(await cachedRead('ratingHistory'), req.validated, 'captured_at'));
+      res.json(filterHistory(await cachedRead('ratingHistory', {}, res), req.validated, 'captured_at'));
     } catch (err) {
       next(err);
     }
@@ -418,7 +428,7 @@ export function createApp(config, {
 
   app.get('/api/comp-sets', async (req, res, next) => {
     try {
-      const data = await cachedRead('compSets');
+      const data = await cachedRead('compSets', {}, res);
       res.json({
         competitors: Array.isArray(data?.competitors) ? data.competitors : [],
         rules: Array.isArray(data?.rules) ? data.rules : []
@@ -430,7 +440,7 @@ export function createApp(config, {
 
   app.get('/api/comp-pricing', withValidation(validateCompPricingQuery, 'query'), async (req, res, next) => {
     try {
-      const data = await cachedRead('compPricing', req.validated);
+      const data = await cachedRead('compPricing', req.validated, res);
       res.json(Array.isArray(data) ? data : []);
     } catch (err) {
       next(err);

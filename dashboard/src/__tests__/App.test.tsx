@@ -77,6 +77,44 @@ describe('App authentication states', () => {
   });
 });
 
+describe('App property search (global property filter)', () => {
+  it('narrows every page to the chosen property until cleared', async () => {
+    window.sessionStorage.removeItem('housr-property-filter');
+    const user = setup();
+    const main = () => screen.getByRole('main');
+    const board = await screen.findByRole('region', { name: 'Price-gap leaderboard' });
+    await waitFor(() => expect(board).toHaveTextContent('Housr Banjara'));
+    expect(board).toHaveTextContent('Housr Koramangala');
+
+    await user.click(screen.getByRole('button', { name: 'Search properties' }));
+    await user.type(screen.getByRole('combobox', { name: 'Search properties' }), 'kora');
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+    await user.keyboard('{Enter}');
+
+    const bar = screen.getByRole('region', { name: 'Property filter' });
+    expect(bar).toHaveTextContent('Housr Koramangala · Bengaluru');
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Price-gap leaderboard' })).not.toHaveTextContent('Housr Banjara'));
+    expect(screen.getByRole('region', { name: 'Price-gap leaderboard' })).toHaveTextContent('Housr Koramangala');
+
+    // Every property page from the bar shows only Koramangala
+    const pages: Array<[string, boolean]> = [['Property Pricing', true], ['Collection Logs', true], ['Property Management', true], ['Pricing Intelligence', false], ['Historical Analytics', false], ['Ratings & Reviews', false]];
+    for (const [label, hasRows] of pages) {
+      await user.click(within(bar).getByRole('button', { name: label }));
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(label);
+      if (hasRows) await waitFor(() => expect(main()).toHaveTextContent('Housr Koramangala'));
+      else await new Promise(resolve => setTimeout(resolve, 50));
+      expect(main()).not.toHaveTextContent('Housr Wakad');
+      expect(main()).not.toHaveTextContent('Housr Banjara');
+    }
+
+    // Clearing brings everything back
+    await user.click(within(bar).getByRole('button', { name: 'Show all properties' }));
+    expect(screen.queryByRole('region', { name: 'Property filter' })).not.toBeInTheDocument();
+    await waitFor(() => expect(main()).toHaveTextContent('Housr Wakad'));
+    window.sessionStorage.removeItem('housr-property-filter');
+  });
+});
+
 describe('App navigation', () => {
   it('navigates every page with exactly one h1 and syncs the hash', async () => {
     const user = setup();

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { apiFetch } from '../services/api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePropertyFilter } from './propertyFilterContext';
+import { apiGetShared } from '../services/api';
 import type { GuestReview, ReviewSnapshot } from '../types/review';
 
 const REFRESH_MS = 5 * 60_000;
@@ -34,12 +35,14 @@ function toSnapshot(value: unknown): ReviewSnapshot | null {
 
 /** Latest MakeMyTrip / Goibibo rating snapshot per property (refreshed every 5 minutes). */
 export function useReviews() {
+  const filter = usePropertyFilter();
   const [data, setData] = useState<ReviewSnapshot[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  /** `fresh`: a Reload skips the few-seconds shared answer. */
+  const load = useCallback(async (fresh = false) => {
     try {
-      const response = await apiFetch('/reviews');
+      const response = await apiGetShared('/reviews', { fresh });
       if (!response.ok) throw new Error(`Reviews unavailable (${response.status})`);
       const json: unknown = await response.json();
       setData(Array.isArray(json) ? json.map(toSnapshot).filter((x): x is ReviewSnapshot => x !== null) : []);
@@ -55,10 +58,13 @@ export function useReviews() {
     return () => { window.clearTimeout(first); window.clearInterval(timer); };
   }, [load]);
 
+  // Narrowed to the property chosen in the header search (if any).
+  const visible = useMemo(() => (filter.selected ? data.filter(s => filter.matches(s.property, s.city)) : data), [data, filter]);
+
   const byProperty = useCallback(
-    (name: string) => data.filter(s => s.property.trim().toLowerCase() === name.trim().toLowerCase()),
-    [data]
+    (name: string) => visible.filter(s => s.property.trim().toLowerCase() === name.trim().toLowerCase()),
+    [visible]
   );
 
-  return { data, error, byProperty };
+  return { data: visible, error, byProperty };
 }

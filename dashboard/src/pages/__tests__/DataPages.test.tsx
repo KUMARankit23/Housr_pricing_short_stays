@@ -12,6 +12,7 @@ import { mockApi } from '../../test/api';
 import { renderWithStay } from '../../test/render';
 import { captureDownloads, readCsv } from '../../test/downloads';
 import { RAW_RECORD_COLUMNS } from '../../lib/pricingExport';
+import { clearSharedGets } from '../../services/api';
 
 const RAW_HEADERS = RAW_RECORD_COLUMNS.map(c => c.header);
 
@@ -231,6 +232,7 @@ describe('Settings', () => {
     expect(await screen.findByText('5')).toBeInTheDocument();
     expect(screen.getByText(/returned Property_Master rows/)).toBeInTheDocument();
     unmount();
+    clearSharedGets(); // more than 15 s later: the shared answer has expired
     mockApi({ 'GET /api/properties': { status: 500, body: {} } });
     const user = userEvent.setup();
     render(<Settings />);
