@@ -27,7 +27,8 @@ function createSim({ start, properties, compSets = null, siteBehaviour = () => '
   let now = start;
   const timers = [];
   let timerSeq = 0;
-  const store = { ...settings };
+  // Google stars are off unless a test turns them on (googleRatings: true).
+  const store = { googleRatings: false, ...settings };
   const alarms = {};
   const listeners = {};
   const posts = [];
@@ -50,9 +51,16 @@ function createSim({ start, properties, compSets = null, siteBehaviour = () => '
 
   const pageFor = (url) => {
     const u = new URL(url);
-    const site = /makemytrip/.test(u.hostname) ? 'makemytrip' : /goibibo/.test(u.hostname) ? 'goibibo' : 'housr';
+    const site = /makemytrip/.test(u.hostname) ? 'makemytrip' : /goibibo/.test(u.hostname) ? 'goibibo' : /google/.test(u.hostname) ? 'google' : 'housr';
     const behaviour = siteBehaviour(site, u, now);
     events.push({ at: now, type: 'open', site, url, behaviour });
+    if (site === 'google') {
+      // Google Maps place page: the place named like the search, 4.1 stars, 120 reviews.
+      if (behaviour === 'captcha') return { title: 'Sorry', text: 'Our systems have detected unusual traffic from your computer network. ' + 'x'.repeat(300), h1: '' };
+      const name = behaviour === 'other' ? 'Housr 50 Sia Life' : u.searchParams.get('query');
+      const place = { name, stars: '4.1 stars ', reviews: '120 reviews', address: 'Address: Main Rd, Pune 411057 ' };
+      return { title: `${name} - Google Maps`, text: `${name}\n4.1\n(120)\nHotel\n` + 'x'.repeat(300), h1: name, place };
+    }
     // OTA pages draw the hotel name in an h1 together with the prices.
     const h1 = site === 'housr' ? '' : 'Housr Wakad';
     if (behaviour === 'hang') return { hang: true };
@@ -74,7 +82,13 @@ function createSim({ start, properties, compSets = null, siteBehaviour = () => '
     const text = () => (typeof page.text === 'function' ? page.text() : page.text || '');
     const document = {
       get title() { return page.title || 'Page'; },
-      querySelector: (sel) => (sel === 'h1' ? { innerText: page.h1 || '' } : null),
+      querySelector: (sel) => {
+        if (sel === 'h1') return { innerText: page.h1 || '' };
+        const p = page.place;
+        if (!p || !/role="main"/.test(sel)) return null;
+        const el = (label) => ({ getAttribute: () => label });
+        return { getAttribute: () => p.name, querySelector: (s) => /star/.test(s) ? el(p.stars) : /review/.test(s) ? el(p.reviews) : /Address/.test(s) ? el(p.address) : null };
+      },
       get body() { return { innerText: text() }; },
       documentElement: {}
     };

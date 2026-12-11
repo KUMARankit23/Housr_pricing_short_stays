@@ -273,7 +273,10 @@ async function startFullRun(scope = "all") {
       }
     }
   }
-  const work = A.filterScope(A.buildItems(props, comps), scope);
+  // Google stars of our properties come with our prices (not with a competitors-only run).
+  const { googleRatings } = await chrome.storage.local.get("googleRatings");
+  const google = scope !== "comps" && googleRatings !== false ? A.googleItems(props) : [];
+  const work = A.filterScope(A.buildItems(props, comps), scope).concat(google);
   // Fresh run: every item gets a clean attempt counter; drop items no longer in the master.
   const items = {};
   for (const it of work) {
@@ -385,7 +388,8 @@ async function drain() {
       const siteCooldown = A.updateCooldowns(cur.siteCooldown, next.site, result, nowMs, { key: lane, minutes: Sched.cooldownMinutes(blocks) });
       if (blocked) {
         const detail = `${result.reason} on ${next.key}${cur.runMode === "fast" && runMode === "safe" ? " · fast run switched to the safe pace" : ""}${result.evidence ? " · " + result.evidence : ""}`;
-        if (blocks >= Sched.MAX_BLOCKS_PER_RUN) {
+        // Google: stop at its first block (never retry into its "unusual traffic" page).
+        if (blocks >= Sched.MAX_BLOCKS_PER_RUN || next.site === A.GOOGLE_SITE) {
           // Third block in this run: stop loading this lane's pages until the next Run now.
           ({ queue, items } = Sched.dropLane(queue, items, lane, "site_blocked"));
           await logError(`site stopped for this run (${lane}, block ${blocks})`, new Error(detail));

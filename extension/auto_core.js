@@ -24,7 +24,7 @@
   // pace was blocked within 11 min when started only ~2 h after that run: the sites count our
   // pages over a few hours. A fast run that is blocked anyway switches to RUN_POLICY (safe).
   A.FAST_POLICY = Object.freeze({ retryDelayMinutes: 10, maxRetries: 6, gapMinMs: 12000, gapMaxMs: 25000, shared: false,
-    siteFactor: Object.freeze({ goibibo: 2 }) });
+    siteFactor: Object.freeze({ goibibo: 2, google: 2 }) });
   A.REST_HOURS = 3;
   A.OTA_SITES = ["makemytrip", "goibibo"];
   /** When the sites are rested again: REST_HOURS after the last MakeMyTrip/Goibibo page (null = never loaded). */
@@ -231,10 +231,25 @@
     const CAPTCHA = new RegExp(opts.captchaSrc, "i");
     const BARE = new RegExp(opts.bareSrc, "i");
     const SOLD = /sold\s*out/i;
+    // Google Maps place panel: name, stars, number of reviews, address (from fixed aria labels).
+    const google = () => {
+      const main = document.querySelector('[role="main"][aria-label]');
+      const label = (el) => (el && el.getAttribute && el.getAttribute("aria-label")) || "";
+      const q = (sel) => (main && main.querySelector(sel)) || null;
+      return {
+        list: !!document.querySelector('[role="feed"]'),
+        name: label(main).trim(),
+        stars: label(q('[role="img"][aria-label*="star"]')).trim(),
+        reviews: label(q('[role="img"][aria-label*="review"]')).trim(),
+        address: label(q('[aria-label^="Address:"]')).replace(/^Address:\s*/, "").trim(),
+        website: label(q('[aria-label^="Website:"]')).replace(/^Website:\s*/, "").trim()
+      };
+    };
     const snap = () => ({
       title: document.title,
       h1: (document.querySelector("h1") || {}).innerText || "",
-      text: document.body ? document.body.innerText : ""
+      text: document.body ? document.body.innerText : "",
+      ...(opts.google ? { google: google() } : {})
     });
     return new Promise((resolve) => {
       const start = Date.now();
@@ -256,7 +271,9 @@
         const head = f.title + "\n" + f.text.slice(0, 2000);
         if (CAPTCHA.test(head)) return finish("blocked");
         if (BARE.test(f.text) && now - start >= (opts.bareAfterMs == null ? 3000 : opts.bareAfterMs)) return finish("blocked");
-        const ready = (READY.test(f.text) || SOLD.test(f.text)) && (!opts.needName || f.h1.trim() !== "");
+        const ready = opts.google
+          ? f.google.list || (f.google.name !== "" && (f.google.address !== "" || f.google.stars !== ""))
+          : (READY.test(f.text) || SOLD.test(f.text)) && (!opts.needName || f.h1.trim() !== "");
         if (ready) {
           if (readySince == null) readySince = now;
           if (now - lastChange >= opts.quietMs || now - readySince >= opts.settleMaxMs) return finish("ready");
@@ -272,7 +289,7 @@
   A.readyOptions = (site) => ({
     readySrc: A.PRICE_READY_RX.source, readyFlags: A.PRICE_READY_RX.flags,
     captchaSrc: CAPTCHA_RX.source, bareSrc: BARE_STATUS_RX.source,
-    needName: site !== "housr",
+    needName: site !== "housr" && site !== "google", google: site === "google",
     quietMs: A.READY_QUIET_MS, settleMaxMs: A.READY_SETTLE_MAX_MS, maxMs: A.PRICE_WAIT_MS
   });
 
@@ -523,9 +540,95 @@
   };
 
   // ---------------------------------------------------------------------------
+  // Google star rating of each Housr property (the rating only, no reviews), from its Google
+  // Maps place page. No API: the page Google opens for "<property> <city>", the same as a person
+  // searching Maps. Its name and address must match our property, otherwise nothing is saved
+  // (Google names differ: "Housr Wakad" is "Housr Co-living In Pune" on Wakad Rd, seen 11 Dec 2026).
+  // ---------------------------------------------------------------------------
+  A.GOOGLE_SITE = "google";
+  A.googleKey = (property) => `google|${property}`;
+  A.googleQuery = (name, city) => {
+    const n = String(name || "").trim(), c = String(city || "").trim();
+    const q = /housr/i.test(n) ? n : `Housr ${n}`;
+    return c && !normName(q).split(" ").includes(normName(c)) ? `${q} ${c}` : q;
+  };
+  // Properties whose Google name is too different for a name search, pinned to their Google
+  // place id. Each was checked on 11 Dec 2026 by address and by the map position of our
+  // MakeMyTrip listing (Mega Mall has none: its booking page is named "Housr Sector 28 Golf Course Road").
+  A.GOOGLE_PLACES = {
+    "Housr 47 SS Plaza": "ChIJp0Kp4F0ZDTkRn_FzTwoYcEg",           // "Housr sector 47", Plot 73, Sector 47
+    "Housr 50 Sia Life": "ChIJR7Kv39eTyzsR4rXE5tAUOFA",           // "Housr Coliving", Plot 151-152, Kondapur
+    "Housr Coliving South City-I": "ChIJ4RoGqj0ZDTkRaMzzNiaftHw", // "Housr Coliving Signature Tower", South City I
+    "Housr Homes 28 Mega Mall": "ChIJufCEpOQZDTkR6aL0ka8Uqxk",    // "Housr Sector 28 Golf Course Road", Plot 79
+    "Housr Malibu Town": "ChIJcx52W14jDTkRStVkXMBbnrE"            // "Housr Malibu", Malibu Towne, Sector 47
+  };
+  A.googleUrl = (name, city) => A.GOOGLE_PLACES[name]
+    ? "https://www.google.com/maps/place/?hl=en&q=place_id:" + A.GOOGLE_PLACES[name]
+    : "https://www.google.com/maps/search/?api=1&hl=en&query=" + encodeURIComponent(A.googleQuery(name, city));
+  /** One Google item per active Housr property (read after the property pages). */
+  A.googleItems = (properties) => (properties || [])
+    .filter((p) => p && p.is_active && p.property_name)
+    .map((p) => ({ key: A.googleKey(p.property_name), kind: "google", property: p.property_name, city: p.city || "", site: A.GOOGLE_SITE,
+                   url: A.googleUrl(p.property_name, p.city), ...(A.GOOGLE_PLACES[p.property_name] ? { pinned: true } : {}) }));
+
+  const GOOGLE_STOP = new Set(["housr", "coliving", "living"]);
+  /**
+   * Is the Google place our property? It must be a Housr place; every distinctive word of our
+   * name (not the city) must be in its name or address; and our number (38, 78 ...) must be its
+   * number when its name has one ("Housr 38 Kondapur" is never "Housr 50 Kondapur").
+   */
+  A.googlePlaceMatches = (property, city, place) => {
+    if (!place || !place.name) return false;
+    const name = normName(place.name);
+    if (!name.split(" ").includes("housr") && !/housr/i.test(String(place.website || ""))) return false;
+    const cityWords = new Set(normName(city).split(" "));
+    const words = A.nameTokens(property).filter((w) => !GOOGLE_STOP.has(w) && !cityWords.has(w));
+    const ours = words.filter((w) => /^\d+$/.test(w));
+    const theirs = name.split(" ").filter((w) => /^\d{2,}$/.test(w));
+    if (ours.length && theirs.length && !ours.some((n) => theirs.includes(n))) return false;
+    const hay = ` ${name} ${normName(place.address)} `;
+    return words.filter((w) => !/^\d+$/.test(w)).every((w) => hay.includes(` ${w} `));
+  };
+  /** "3.9 stars" -> 3.9 (null when missing or not 1-5). */
+  A.parseGoogleStars = (label) => {
+    const m = /(\d(?:[.,]\d)?)\s*star/i.exec(String(label || ""));
+    const v = m ? parseFloat(m[1].replace(",", ".")) : NaN;
+    return v >= 1 && v <= 5 ? v : null;
+  };
+  /** "1,221 reviews" -> 1221. */
+  A.parseGoogleCount = (label) => {
+    const m = /([\d.,]+)\s*review/i.exec(String(label || ""));
+    const v = m ? parseInt(m[1].replace(/[.,]/g, ""), 10) : NaN;
+    return Number.isFinite(v) ? v : null;
+  };
+
+  /** Load the Google place page and turn its stars into a "saveReviews" row (site google, no reviews). */
+  A.captureGoogle = async (item, deps) => {
+    let frame;
+    try { frame = await deps.openAndExtract(item.url, A.GOOGLE_SITE); }
+    catch (e) { return { ok: false, reason: (e && e.reason) || "timeout", ...(e && e.evidence ? { evidence: e.evidence } : {}) }; }
+    const block = A.detectBlock(frame && frame.title, frame && frame.text);
+    if (block && block !== "empty_page") return { ok: false, reason: block, evidence: A.blockEvidence(frame) };
+    const g = (frame && frame.google) || {};
+    if (!g.name || g.list) return { ok: false, reason: "place_not_found" };
+    // A pinned place was matched by hand; it only has to still be a Housr place.
+    const isHousr = /housr/i.test(String(g.name)) || /housr/i.test(String(g.website || ""));
+    if (A.GOOGLE_PLACES[item.property] ? !isHousr : !A.googlePlaceMatches(item.property, item.city, g)) return { ok: false, reason: "wrong_place", evidence: `Google showed "${String(g.name).slice(0, 60)}"` };
+    const rating = A.parseGoogleStars(g.stars);
+    if (rating == null) return { ok: false, reason: "no_rating" };
+    const payload = {
+      token: deps.token, action: "saveReviews", property: item.property, city: item.city || "", site: A.GOOGLE_SITE,
+      rating, scale: 5, label: "", ratings_count: A.parseGoogleCount(g.reviews), reviews_count: null, reviews_json: "[]",
+      capture_id: A.captureId(deps.runId, item, deps.dates)
+    };
+    return { ok: true, action: "saved", saves: [{ id: payload.capture_id, payload, bestEffort: false }] };
+  };
+
+  // ---------------------------------------------------------------------------
   // What a run loads. MakeMyTrip + Goibibo allow ~12 pages per 10 min (scheduler.js), so a run's
   // length is its number of MakeMyTrip/Goibibo pages: our 21 properties are ~42 (about 35 min),
-  // the 64 competitors ~128 (about 1 h 50 min). Separate runs give the same data, never faster.
+  // the 85 linked competitors ~170 (about 2 h 20 min; comp sets v2, 11 Dec 2026). Rested (fast
+  // pace) the same pages take about a third of that. Separate runs give the same data, never faster.
   //   own   = our properties on every site (Housr, MakeMyTrip, Goibibo)
   //   comps = competitor pages only
   //   all   = both (the original Run now)
@@ -636,13 +739,13 @@
   A.REVIEW_SITES = [];
 
   /** Failures that retrying cannot fix. */
-  A.NO_RETRY_REASONS = ["needs_booking_link", "bad_url", "settings_missing", "wrong_hotel"];
+  A.NO_RETRY_REASONS = ["needs_booking_link", "bad_url", "settings_missing", "wrong_hotel", "wrong_place"];
 
   /** Failures that are almost always permanent get fewer retries than the run policy allows.
    *  Live 11 Dec 2026: two removed listings (One Tree Stays Arjun Marg on MakeMyTrip, Saltstayz
    *  Express on Goibibo) were reloaded every 10 min, 6 times each, for the same "listing not found".
    *  One retry still rescues a page that was only slow to show the hotel name. */
-  A.RETRY_LIMITS = { listing_unavailable: 1 };
+  A.RETRY_LIMITS = { listing_unavailable: 1, place_not_found: 1, no_rating: 1 };
 
   /** housrstays.com pages are brochures without prices; Housr prices need the letsbook.me booking link. */
   A.needsBookingLink = (item) => {
@@ -657,6 +760,7 @@
    */
   A.captureItem = async (item, deps) => {
     const { Parse, dates } = deps;
+    if (item.site === A.GOOGLE_SITE) return A.captureGoogle(item, deps);
     if (A.needsBookingLink(item)) return { ok: false, reason: "needs_booking_link" };
     let pageUrl;
     try { pageUrl = A.buildSiteUrl(item.url, item.site, dates); }
@@ -824,7 +928,7 @@
         let out;
         try { out = JSON.parse(await res.text()); } catch (e) { throw transient("bad JSON from sheet"); }
         if (!out || !out.ok) return { ok: false, reason: "save_failed" };
-        return { ok: true, action: payload.sold_out === "YES" ? "sold_out" : (out.action || "saved") };
+        return { ok: true, action: payload.sold_out === "YES" ? "sold_out" : payload.action === "saveReviews" ? "saved" : (out.action || "saved") };
       }, opts);
     } catch (e) {
       // transient: network / 5xx / 429 that outlasted the quick retries (worth trying again later)
