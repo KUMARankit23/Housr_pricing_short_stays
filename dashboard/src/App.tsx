@@ -18,6 +18,7 @@ import { StayDateProvider } from './hooks/useStayDate'
 import { PropertyFilterProvider } from './hooks/usePropertyFilter'
 import { PropertyFilterBar } from './components/layout/PropertyFilterBar'
 import { CityFilter } from './components/layout/CityFilter'
+import { LastFetched } from './components/layout/LastFetched'
 import type { PriceGapRow } from './lib/metrics'
 import { HOME_PAGE, MAIN_TABS, PAGES, isPageId, pageFromHash, type PageId } from './lib/pageMeta'
 import { SimplePrices } from './pages/SimplePrices'
@@ -149,6 +150,8 @@ const App: FC = () => {
     <div className="flex h-screen flex-col overflow-hidden bg-canvas">
       <Header
         title={page.title}
+        beta={page.beta}
+        status={<LastFetched />}
         back={back}
         showSearch
         onRefresh={handleRefresh}

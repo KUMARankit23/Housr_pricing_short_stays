@@ -168,7 +168,20 @@
 .header-search kbd { font-family:var(--font-mono); font-size:11px; padding:1px 6px; border-radius:6px; background:var(--neutral-bg); color:var(--text-secondary); }
 .header-pill { align-items:center; gap:6px; height:36px; padding:0 12px; border-radius:var(--radius-full); border:1px solid var(--border-default);
   background:var(--bg-surface-1); color:var(--text-secondary); font-size:var(--text-xs); font-weight:var(--weight-semibold); white-space:nowrap; }
-.live-dot { width:8px; height:8px; border-radius:50%; background:#16A34A; box-shadow:0 0 0 3px rgb(22 163 74 / .18); }
+.live-dot { width:8px; height:8px; border-radius:50%; background:#16A34A; box-shadow:0 0 0 3px rgb(22 163 74 / .18); flex:none; }
+.live-dot-stale { background:#D97706; box-shadow:0 0 0 3px rgb(217 119 6 / .2); }
+.live-dot-off { background:var(--text-muted); box-shadow:none; }
+/* "Last fetched 11 Dec 2026, 1:05 pm · 5 minutes ago" in the header */
+.last-fetched { display:inline-flex; }
+.last-fetched-label { color:var(--text-muted); font-weight:var(--weight-medium); }
+.last-fetched-when { color:var(--text-primary); font-weight:var(--weight-bold); }
+.last-fetched-ago { color:var(--text-muted); font-weight:var(--weight-medium); }
+@media (max-width:1023px) { .last-fetched-label, .last-fetched-ago { display:none; } }
+/* "Beta": still being tested */
+.beta-badge { display:inline-flex; align-items:center; margin-left:6px; padding:1px 7px; border-radius:var(--radius-full); background:#FEF3C7; color:#92400E; border:1px solid #FCD34D; font-size:10px; font-weight:var(--weight-bold); letter-spacing:.06em; text-transform:uppercase; vertical-align:middle; line-height:16px; }
+.beta-badge-lg { margin-left:0; font-size:11px; padding:2px 9px; }
+.main-tab[aria-current="page"] .beta-badge { background:rgba(255,255,255,.22); color:#fff; border-color:rgba(255,255,255,.45); }
+.beta-note { display:flex; gap:10px; align-items:flex-start; padding:10px 14px; border-radius:var(--radius-md); background:#FFFBEB; border:1px solid #FCD34D; color:#92400E; font-size:var(--text-sm); }
 .header-icon-btn { display:inline-grid; place-items:center; width:36px; height:36px; flex:none; border-radius:var(--radius-full);
   border:1px solid var(--border-default); background:var(--bg-surface-1); color:var(--text-secondary); }
 .header-icon-btn:hover { background:var(--bg-hover); color:var(--text-primary); }

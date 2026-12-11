@@ -3,6 +3,7 @@ import { ChevronDown, MapPin, Sparkles } from 'lucide-react';
 import { bannerUrl, type PageMeta } from '../../lib/pageMeta';
 import { propertyPhoto } from '../../lib/propertyPhotos';
 import { usePropertyFilter } from '../../hooks/propertyFilterContext';
+import { BetaNote } from '../ui/BetaBadge';
 
 /**
  * Top of every page: a collapsible "Key takeaways" bar (how to read the page) and a slim banner
@@ -30,6 +31,7 @@ export const PageIntro: React.FC<{ page: PageMeta }> = ({ page }) => {
 
   return (
     <div className="page-intro mx-auto w-full max-w-[1440px] space-y-4 px-4 pt-4 sm:px-6 sm:pt-6 lg:px-8">
+      {page.beta && <BetaNote />}
       <section className="takeaways" aria-label="How to read this page">
         <button
           type="button"

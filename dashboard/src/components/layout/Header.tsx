@@ -1,16 +1,21 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { ArrowLeft, Home, LogOut, Moon, RefreshCw, Sun } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme';
 import { authService } from '../../services/authService';
 import type { BackTarget } from '../../hooks/useNavHistory';
 import { PropertySearch } from './PropertySearch';
 import { HousrLogo } from '../brand/HousrLogo';
+import { BetaBadge } from '../ui/BetaBadge';
 import { usePropertyFilter } from '../../hooks/propertyFilterContext';
 import { StayDateContext } from '../../hooks/stayDateContext';
 import '../../styles/tokens.css';
 
 interface HeaderProps {
   title: string;
+  /** The page is still being tested: "Beta" next to the title. */
+  beta?: boolean;
+  /** Shown in place of the live clock, e.g. <LastFetched /> (when the newest price was saved). */
+  status?: ReactNode;
   back?: BackTarget | null;
   /** Show the property search (header search = global property filter) */
   showSearch?: boolean;
@@ -30,7 +35,7 @@ function useClock(): string {
   return now;
 }
 
-export const Header: React.FC<HeaderProps> = ({ title, back, showSearch = false, onRefresh, onSignOut, onHome }) => {
+export const Header: React.FC<HeaderProps> = ({ title, beta = false, status, back, showSearch = false, onRefresh, onSignOut, onHome }) => {
   const { theme, toggleTheme } = useTheme();
   const clock = useClock();
   const filter = usePropertyFilter();
@@ -84,18 +89,21 @@ export const Header: React.FC<HeaderProps> = ({ title, back, showSearch = false,
               <span className="hidden sm:inline">Back</span>
             </button>
           )}
-          <div className="order-3 min-w-0 basis-full sm:order-2 sm:flex-1 sm:basis-auto">
+          <div className="order-3 flex min-w-0 basis-full items-center gap-2 sm:order-2 sm:flex-1 sm:basis-auto">
             <h1 className="truncate text-lg font-extrabold leading-7 tracking-tight text-ink-primary sm:text-xl">
               {title}
             </h1>
+            {beta && <BetaBadge large />}
           </div>
 
         <div className="order-2 ml-auto flex shrink-0 items-center gap-2 sm:order-3">
           {showSearch && <PropertySearch />}
-          <span className="header-pill hidden lg:inline-flex" title="New prices load by themselves every minute while this page is open.">
-            <span aria-hidden="true" className="live-dot" />
-            Live · {clock}
-          </span>
+          {status ?? (
+            <span className="header-pill hidden lg:inline-flex" title="New prices load by themselves every minute while this page is open.">
+              <span aria-hidden="true" className="live-dot" />
+              Live · {clock}
+            </span>
+          )}
           <button
             type="button"
             onClick={toggleTheme}
