@@ -9,6 +9,7 @@ import { PropertyFilterProvider } from '../../hooks/usePropertyFilter';
 import { mockApi } from '../../test/api';
 import { freezeDate, ratingHistory, reviewLog, reviewSnapshots, TODAY } from '../../test/fixtures';
 import { addDays } from '../../lib/stayDate';
+import { SS_SHEET_ID } from '../../lib/shortStayBookings';
 
 const NIGHT = TODAY;
 const LAST = addDays(TODAY, -1);
@@ -46,9 +47,18 @@ const COMP_PRICES = [
   { captured_at: at(NIGHT, '10:14:00'), checkin: NIGHT, comp_id: 'G-b', comp_set_id: 'GGN-5', competitor: 'Gill Comfort Inn', site: 'goibibo', sold_out: 'YES' }
 ];
 
-function renderPage(page: React.ReactNode) {
+// The bookings sheet for TODAY (8 Dec 2026), as its CSV export sends it: Medanta 10 sold + 0 empty (sold out), Wakad 30 sold + 5 empty.
+const SHEET: Record<string, string> = {
+  '0': 'Property Name,City,Total,,8.Dec,\n,ARR,Nights,Revenue,Nights,Revenue\nGurgaon,"1,510.11",10,"12,317",10,"12,317"\nHousr 38 Medanta,Gurugram,10,"12,317",10,"12,317"\nHousr Wakad,Pune,30,"52,500",30,"52,500"',
+  '624527905': 'Property,City,Total,Rates,12-8\nHousr 38 Medanta,Gurugram,0,1450,0\nHousr Wakad,Pune,5,1850,5',
+  '1923776390': 'Property Name,City,8/12/2026\nHousr 38 Medanta,Gurugram,1232\nHousr Wakad,Pune,1750'
+};
+
+function renderPage(page: React.ReactNode, sheet: Record<string, string> = SHEET) {
   freezeDate();
   mockApi({
+    [`GET /spreadsheets/d/${SS_SHEET_ID}/export`]: (call: { url: string }) =>
+      new Response(sheet[new URLSearchParams(call.url.split('?')[1]).get('gid') ?? ''] ?? '', { status: 200, headers: { 'Content-Type': 'text/csv' } }),
     'GET /api/pricing': PRICING,
     'GET /api/properties': PROPERTIES,
     'GET /api/comp-sets': COMP_SETS,
@@ -134,6 +144,39 @@ describe('Competitors tab', () => {
     expect(rows[1]).toHaveTextContent('₹1,680Cheapest');
     expect(rows[2]).toHaveTextContent('Sold out');
     expect(within(card).queryByText('Closed Hotel')).not.toBeInTheDocument();
+  });
+
+  it('shows our rooms for the same night (total, sold, empty, average price) with a Sold out tag', async () => {
+    renderPage(<SimpleCompetitors />);
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    const rooms = await within(card).findByRole('group', { name: /our rooms on/i });
+    expect(rooms).toHaveTextContent(/Total rooms\s*10/);
+    expect(rooms).toHaveTextContent(/Sold\s*10/);
+    expect(rooms).toHaveTextContent(/Empty\s*0/);
+    expect(rooms).toHaveTextContent(/Average price\s*₹1,232/);
+    expect(within(rooms).getByText('Sold out')).toBeInTheDocument();
+    // There is no separate sold-out list.
+    expect(screen.queryByRole('region', { name: /sold out on/i })).not.toBeInTheDocument();
+    // The prices table is unchanged.
+    await waitFor(() => expect(within(card).getAllByRole('row')).toHaveLength(4));
+  });
+
+  it('a property with empty rooms is not sold out', async () => {
+    renderPage(<SimpleCompetitors />, { ...SHEET, '624527905': 'Property,City,Total,Rates,12-8\nHousr 38 Medanta,Gurugram,9,1450,9' });
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    const rooms = await within(card).findByRole('group', { name: /our rooms on/i });
+    expect(rooms).toHaveTextContent(/Total rooms\s*19/);
+    expect(rooms).toHaveTextContent(/Empty\s*9/);
+    expect(within(rooms).queryByText('Sold out')).not.toBeInTheDocument();
+  });
+
+  it('a future night shows prices only, no rooms', async () => {
+    sessionStorage.setItem('housr-stay-selection', JSON.stringify({ mode: 'night', night: addDays(TODAY, 1) }));
+    renderPage(<SimpleCompetitors />);
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    await new Promise(r => setTimeout(r, 50));
+    expect(within(card).queryByRole('group', { name: /our rooms on/i })).not.toBeInTheDocument();
+    sessionStorage.clear();
   });
 
   it('a hotel opens its details; our own row opens the price details', async () => {

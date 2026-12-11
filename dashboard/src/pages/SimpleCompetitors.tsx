@@ -10,6 +10,10 @@ import { cellOf, cheapestOf, latestCompRows, latestPropertyRows, type PriceCell 
 import { byPortfolioOrder } from '../lib/portfolio';
 import type { Competitor } from '../lib/compAnalytics';
 import { cellText } from './SimplePrices';
+import { useShortStayBookings } from '../hooks/useShortStayBookings';
+import { bookingFor } from '../lib/shortStayBookings';
+import { todayIST } from '../lib/stayDate';
+import { RoomsBand } from '../components/compsets/HousrBookings';
 
 const SITES = [
   { id: 'makemytrip', label: 'MakeMyTrip' },
@@ -22,6 +26,8 @@ type Opened = { kind: 'us'; property: string } | { kind: 'hotel'; competitor: Co
 /**
  * Tab 2: for each Housr property, our price and the nearby hotels' prices on MakeMyTrip and
  * Goibibo for the same night. Green = cheapest in that column. Click a hotel for more.
+ * For today and past nights it also shows our own rooms (total / sold / empty / average price)
+ * from the bookings sheet, with a "Sold out" tag when no room is empty.
  */
 export const SimpleCompetitors: React.FC = () => {
   const { competitors, rules, prices, loading, error, reload } = useCompSets();
@@ -29,6 +35,9 @@ export const SimpleCompetitors: React.FC = () => {
   const { data: properties } = useProperties();
   const stay = useStayDate();
   const [open, setOpen] = useState<Opened | null>(null);
+  const bookings = useShortStayBookings();
+  // Our rooms are shown for the same night as the prices: today and earlier only, never a future night.
+  const showRooms = stay.night <= todayIST() && !bookings.loading && !bookings.error;
 
   const cards = useMemo(() => {
     const comp = latestCompRows(prices, stay.night);
@@ -56,7 +65,7 @@ export const SimpleCompetitors: React.FC = () => {
   return (
     <div className="simple-page">
       <StayDateBar records={dated} loading={loading} nightOnly />
-      <p className="simple-note">Price for 1 night, with taxes, on the same website. Our property is on top. Green = cheapest in that column. Click a hotel to see more.</p>
+      <p className="simple-note">Price for 1 night, with taxes, on the same website. Our property is on top. Green = cheapest in that column. Click a hotel to see more. Our rooms (total, sold, empty, average price) come from the bookings sheet.</p>
 
       {error && (
         <div className="simple-alert" role="alert">
@@ -65,6 +74,8 @@ export const SimpleCompetitors: React.FC = () => {
       )}
       {loading && !cards.length && <p className="simple-note" aria-busy="true">Loading competitor prices…</p>}
 
+      {bookings.error && stay.night <= todayIST() && <p className="simple-note">Our rooms could not be loaded from the bookings sheet. Prices below are not affected.</p>}
+
       <div className="simple-cards">
         {cards.map(card => (
           <section key={card.property} className="simple-card" aria-label={`${card.property} and nearby hotels`}>
@@ -72,6 +83,7 @@ export const SimpleCompetitors: React.FC = () => {
               <PropertyPhoto name={card.property} variant="avatar" className="h-10 w-10 rounded-xl" />
               {card.property}
             </h2>
+            {showRooms && <RoomsBand b={bookingFor(bookings.data, card.property, stay.night)} night={stay.night} />}
             <table className="simple-table simple-table-compact simple-table-clickable">
               <thead>
                 <tr>
