@@ -66,7 +66,7 @@ describe('TabBar', () => {
     expect(within(menu).getByRole('group', { name: 'Charts & analysis' })).toBeInTheDocument();
     expect(within(menu).getByRole('group', { name: 'Data & setup' })).toBeInTheDocument();
     const items = within(menu).getAllByRole('menuitem');
-    expect(items.map(i => i.querySelector('.font-semibold')?.textContent)).toEqual(MORE_PAGES.map(id => PAGES[id].label));
+    expect(items.map(i => i.querySelector('.font-semibold')?.textContent)).toEqual(MORE_PAGES.map(id => `${PAGES[id].label}${PAGES[id].beta ? 'Beta' : ''}`));
 
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
@@ -365,5 +365,32 @@ describe('CityFilter', () => {
     expect(screen.getByTestId('state')).toHaveTextContent(/^Pune\|Housr Wakad\|/);
     await user.click(screen.getByRole('button', { name: /Hyderabad/ }));
     expect(screen.getByTestId('state')).toHaveTextContent(/^Hyderabad\|none\|/);
+  });
+});
+
+describe('Beta and last fetched', () => {
+  it('Reviews (tab) and Review charts (More) carry a Beta badge; nothing else does', async () => {
+    const user = userEvent.setup();
+    render(<TabBar currentPage="prices" onPageChange={() => undefined} />);
+    const tabs = screen.getAllByRole('button').filter(b => b.classList.contains('main-tab') && !b.hasAttribute('aria-haspopup'));
+    expect(tabs.map(t => !!t.querySelector('.beta-badge'))).toEqual([false, false, true]);
+    await user.click(screen.getByRole('button', { name: /More/ }));
+    const beta = within(screen.getByRole('menu')).getAllByRole('menuitem').filter(i => i.querySelector('.beta-badge'));
+    expect(beta.map(i => i.querySelector('.font-semibold')?.textContent)).toEqual(['Review chartsBeta']);
+  });
+
+  it('the header shows Beta next to the title and puts the status pill in place of the clock', () => {
+    render(<Header title="Reviews" beta status={<span>Last fetched 8 Dec 2026, 1:05 pm</span>} />);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Reviews$/);
+    expect(screen.getByText('Beta')).toBeInTheDocument();
+    expect(screen.getByText('Last fetched 8 Dec 2026, 1:05 pm')).toBeInTheDocument();
+    expect(screen.queryByText(/^Live ·/)).not.toBeInTheDocument();
+  });
+
+  it('the Beta page banner says it is being tested', () => {
+    render(<PageIntro page={PAGES.ratings} />);
+    expect(screen.getByRole('note')).toHaveTextContent('This part is still being tested.');
+    render(<PageIntro page={PAGES.overview} />);
+    expect(screen.getAllByRole('note')).toHaveLength(1);
   });
 });

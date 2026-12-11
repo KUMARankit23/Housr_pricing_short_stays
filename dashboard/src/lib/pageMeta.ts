@@ -32,6 +32,8 @@ export interface PageMeta {
   title: string;
   /** Small line under the tab label */
   hint: string;
+  /** Still being tested: shows a "Beta" badge next to the label and title. */
+  beta?: boolean;
   /** One line shown in the banner */
   description: string;
   /** How to read the page (shown in the "How to read this page" bar) */
@@ -70,7 +72,7 @@ export const PAGES: Record<PageId, PageMeta> = {
     takeaways: ['Each box is one of our properties (on top) and the hotels near it.', 'Green = the cheapest in that column.']
   },
   reviews: {
-    id: 'reviews', label: 'Reviews', title: 'Reviews', hint: 'Guest stars',
+    id: 'reviews', label: 'Reviews', title: 'Reviews', hint: 'Guest stars', beta: true,
     description: 'the stars guests give each property.',
     banner: 2, bannerProperty: 'Housr Sector 42',
     takeaways: ['Stars are out of 5. More stars is better.']
@@ -99,7 +101,7 @@ export const PAGES: Record<PageId, PageMeta> = {
     ]
   },
   ratings: {
-    id: 'ratings', label: 'Review charts', title: 'Review charts', hint: 'Ratings over time, comments',
+    id: 'ratings', label: 'Review charts', title: 'Review charts', hint: 'Ratings over time, comments', beta: true,
     description: 'the stars and comments guests give us on MakeMyTrip and Goibibo.',
     banner: 2,
     bannerProperty: 'Housr Sector 42',

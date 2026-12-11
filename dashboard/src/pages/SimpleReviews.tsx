@@ -7,6 +7,7 @@ import { useStayDate } from '../hooks/stayDateContext';
 import { StayDateBar } from '../components/filters/StayDateBar';
 import { RowOpen } from '../components/simple/PriceTag';
 import { ReviewDetail } from '../components/simple/Details';
+import { BetaNote } from '../components/ui/BetaBadge';
 import { PropertyPhoto } from '../components/brand/PropertyPhoto';
 import { byPortfolioOrder } from '../lib/portfolio';
 import { asOfDay } from '../lib/simpleView';
@@ -71,6 +72,7 @@ export const SimpleReviews: React.FC = () => {
 
   return (
     <div className="simple-page">
+      <BetaNote />
       <StayDateBar records={dated} loading={loading} nightOnly kind="day" noun="star check" />
       <p className="simple-note">Stars from guests, out of 5. More stars = happier guests. Click a property to read what guests wrote.</p>
       {error && <div className="simple-alert" role="alert">Could not load reviews right now.</div>}

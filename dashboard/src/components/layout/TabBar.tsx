@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, IndianRupee, MoreHorizontal, Star, Swords } from 'lucide-react';
 import { MAIN_TABS, MORE_GROUPS, MORE_PAGES, PAGES, type PageId } from '../../lib/pageMeta';
+import { BetaBadge } from '../ui/BetaBadge';
 
 const TAB_ICONS: Partial<Record<PageId, typeof Star>> = { prices: IndianRupee, comps: Swords, reviews: Star };
 
@@ -53,7 +54,7 @@ export const TabBar: React.FC<TabBarProps> = ({ currentPage, onPageChange }) => 
             <button key={id} type="button" className="main-tab" aria-current={active ? 'page' : undefined} onClick={() => go(id)}>
               <Icon aria-hidden="true" size={20} className="main-tab-icon" />
               <span className="main-tab-text">
-                <span className="main-tab-label">{PAGES[id].label}</span>
+                <span className="main-tab-label">{PAGES[id].label}{PAGES[id].beta && <BetaBadge />}</span>
                 <span className="main-tab-hint">{PAGES[id].hint}</span>
               </span>
             </button>
@@ -88,7 +89,7 @@ export const TabBar: React.FC<TabBarProps> = ({ currentPage, onPageChange }) => 
                       aria-current={currentPage === id ? 'page' : undefined}
                       onClick={() => go(id)}
                     >
-                      <span className="font-semibold text-ink-primary">{PAGES[id].label}</span>
+                      <span className="font-semibold text-ink-primary">{PAGES[id].label}{PAGES[id].beta && <BetaBadge />}</span>
                       <span className="text-xs text-ink-muted">{PAGES[id].hint}</span>
                     </button>
                   ))}
