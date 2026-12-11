@@ -10,7 +10,10 @@ describe('numbers', () => {
   it('uses Indian digit grouping', () => {
     expect(fmtInt(1234567)).toBe('12,34,567');
     expect(fmtINR(1234567)).toBe('₹12,34,567');
-    expect(fmtINR(1155.5)).toBe('₹1,155.5');
+    // Whole rupees by default (easier to read); paise only when asked for.
+    expect(fmtINR(1155.5)).toBe('₹1,156');
+    expect(fmtINR(3148.96)).toBe('₹3,149');
+    expect(fmtINR(1155.5, 1)).toBe('₹1,155.5');
     expect(fmtINR(99, 2)).toBe('₹99.00');
     expect(fmtCompactINR(123456)).toBe('₹1.2L');
     expect(fmtCompactINR(34_000_000)).toBe('₹3.4Cr');

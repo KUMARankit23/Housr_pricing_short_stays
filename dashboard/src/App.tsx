@@ -1,5 +1,5 @@
 import { useEffect, useState, FC } from 'react'
-import { Sidebar } from './components/layout/Sidebar'
+import { TabBar } from './components/layout/TabBar'
 import { Header } from './components/layout/Header'
 import { PageIntro } from './components/layout/PageIntro'
 import { Overview } from './pages/Overview'
@@ -17,8 +17,12 @@ import { useAuth, setOn401Handler } from './hooks/useAuth'
 import { StayDateProvider } from './hooks/useStayDate'
 import { PropertyFilterProvider } from './hooks/usePropertyFilter'
 import { PropertyFilterBar } from './components/layout/PropertyFilterBar'
+import { CityFilter } from './components/layout/CityFilter'
 import type { PriceGapRow } from './lib/metrics'
-import { PAGES, isPageId, pageFromHash, type PageId } from './lib/pageMeta'
+import { HOME_PAGE, MAIN_TABS, PAGES, isPageId, pageFromHash, type PageId } from './lib/pageMeta'
+import { SimplePrices } from './pages/SimplePrices'
+import { SimpleCompetitors } from './pages/SimpleCompetitors'
+import { SimpleReviews } from './pages/SimpleReviews'
 import { useNavHistory } from './hooks/useNavHistory'
 import './App.css'
 
@@ -41,7 +45,7 @@ const App: FC = () => {
   useEffect(() => {
     const syncPage = () => setCurrentPage(readPageId())
     window.addEventListener('hashchange', syncPage)
-    if (!window.location.hash) window.location.hash = 'overview'
+    if (!window.location.hash) window.location.hash = HOME_PAGE
     return () => window.removeEventListener('hashchange', syncPage)
   }, [])
 
@@ -68,6 +72,12 @@ const App: FC = () => {
 
   const renderPage = () => {
     switch (currentPage) {
+      case 'prices':
+        return <SimplePrices />
+      case 'comps':
+        return <SimpleCompetitors />
+      case 'reviews':
+        return <SimpleReviews />
       case 'overview':
         return (
           <Overview
@@ -93,7 +103,7 @@ const App: FC = () => {
       case 'settings':
         return <Settings />
       default:
-        return <Overview />
+        return <SimplePrices />
     }
   }
 
@@ -136,24 +146,23 @@ const App: FC = () => {
   return (
     <StayDateProvider>
     <PropertyFilterProvider>
-    <div className="flex h-screen bg-canvas">
-      <Sidebar currentPage={currentPage} onPageChange={handlePageChange} />
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <Header
-          title={page.title}
-          eyebrow={page.group}
-          back={back}
-          showSearch
-          onRefresh={handleRefresh}
-          userRole="user"
-          onSignOut={handleSignOut}
-        />
-        <PropertyFilterBar currentPage={currentPage} onPageChange={handlePageChange} />
-        <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <PageIntro key={page.id} page={page} />
-          {renderPage()}
-        </main>
-      </div>
+    <div className="flex h-screen flex-col overflow-hidden bg-canvas">
+      <Header
+        title={page.title}
+        back={back}
+        showSearch
+        onRefresh={handleRefresh}
+        onSignOut={handleSignOut}
+        onHome={() => handlePageChange(HOME_PAGE)}
+      />
+      <TabBar currentPage={currentPage} onPageChange={handlePageChange} />
+      <CityFilter />
+      <PropertyFilterBar currentPage={currentPage} onPageChange={handlePageChange} />
+      <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {/* The simple tabs skip the banner: just the page itself. */}
+        {!MAIN_TABS.includes(page.id) && <PageIntro key={page.id} page={page} />}
+        {renderPage()}
+      </main>
     </div>
     </PropertyFilterProvider>
     </StayDateProvider>

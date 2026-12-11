@@ -2,7 +2,9 @@
  * Cover photo of each Housr property, as published on housrstays.com (Housr's own image store),
  * saved under public/brand/properties/<file>.webp. Keys are property names as used in the
  * Property list and comp sets, compared without case, spaces or punctuation.
- * Properties with no published photo (e.g. Housr 50 Sia Life, Housr Phase 1) show initials.
+ * Housr Phase 1 and Housr 50 Sia Life have no housrstays.com photo; theirs is the room photo from
+ * Housr's own booking page (letsbook.me/booking/housrphase1, /housr50coliving).
+ * Properties with no photo at all show initials.
  */
 const PHOTOS: Record<string, string> = {
   'Housr Q City': 'housr-q-city',
@@ -26,7 +28,9 @@ const PHOTOS: Record<string, string> = {
   'Housr Karen': 'housr-karen',
   'Housr 43 DLF Gachibowli': 'housr-43-dlf-gachibowli',
   'Housr 46 M2K Corp': 'housr-46-m2k-corp',
-  'Housr Homes South City 1': 'housr-homes-south-city-1'
+  'Housr Homes South City 1': 'housr-homes-south-city-1',
+  'Housr Phase 1': 'housr-phase-1',
+  'Housr 50 Sia Life': 'housr-50-sia-life'
 };
 
 const norm = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');

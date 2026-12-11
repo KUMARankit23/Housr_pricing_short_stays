@@ -19,7 +19,7 @@ const summary = () => screen.getByRole('region', { name: 'Executive overview' })
 describe('Overview', () => {
   it('shows tonight’s insights and the executive summary', async () => {
     await setup();
-    expect(screen.getByRole('heading', { name: /Housr is the cheapest on 1 of 3 comparable properties/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Housr is the cheapest place to book for 1 of 3 properties/ })).toBeInTheDocument();
     expect(within(summary()).getByText('Housr is priced above the lowest OTA on 2 of 3 comparable properties.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Total properties: 5. Open details' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Total observations: 13. Open details' })).toBeInTheDocument();
@@ -126,7 +126,7 @@ describe('Overview', () => {
     window.sessionStorage.setItem('housr-stay-selection', JSON.stringify({ mode: 'night', night: '2026-12-03', from: '2026-11-25', to: TODAY }));
     mockApi(standardApi());
     renderWithStay(<Overview />);
-    expect(await screen.findByText(/No prices collected for/)).toBeInTheDocument();
+    expect(await screen.findByText(/No prices saved for/)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Overview metrics' })).not.toBeInTheDocument();
   });
 

@@ -363,7 +363,10 @@ export const Overview: React.FC<OverviewProps> = ({ onViewAll, onOpenProperty, o
         </div>
       )}
 
-      {(loading || filteredRecords.length > 0) && (<>
+      {(loading || filteredRecords.length > 0) && (
+      <details className="expert-details">
+        <summary className="expert-summary">More numbers (for experts)</summary>
+        <div className="mt-4 space-y-6">
       <section className="rounded-lg border border-line bg-surface-panel p-4 sm:p-5" aria-labelledby="overview-summary-heading">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -712,7 +715,8 @@ export const Overview: React.FC<OverviewProps> = ({ onViewAll, onOpenProperty, o
           </ul>
         )}
       </section>
-      </>)}
+        </div>
+      </details>)}
 
       {selectedGap && selectedRow && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={closeDrawer}>

@@ -14,10 +14,12 @@ describe('propertyPhoto', () => {
     expect(propertyPhoto('Housr 46 M2K Corp')).toBe('/brand/properties/housr-46-m2k-corp.webp');
     expect(propertyPhoto('M2K Corp')).toBe('/brand/properties/housr-46-m2k-corp.webp');
     expect(propertyPhoto('Homes South City 1')).toBe('/brand/properties/housr-homes-south-city-1.webp');
+    expect(propertyPhoto('Housr Phase 1')).toBe('/brand/properties/housr-phase-1.webp');
+    expect(propertyPhoto('Housr 50 Sia Life')).toBe('/brand/properties/housr-50-sia-life.webp');
   });
 
   it('has no photo for unknown or empty names', () => {
-    expect(propertyPhoto('Housr 50 Sia Life')).toBeNull();
+    expect(propertyPhoto('Housr 99 Nowhere')).toBeNull();
     expect(propertyPhoto('')).toBeNull();
     expect(propertyPhoto(undefined)).toBeNull();
   });
@@ -51,7 +53,7 @@ describe('PropertyPhoto', () => {
     fireEvent.error(img);
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
     expect(container.textContent).toBe('QC');
-    rerender(<PropertyPhoto key="sia" name="Housr 50 Sia Life" variant="avatar" />);
-    expect(container.textContent).toBe('50');
+    rerender(<PropertyPhoto key="none" name="Housr 99 Nowhere" variant="avatar" />);
+    expect(container.textContent).toBe('99');
   });
 });

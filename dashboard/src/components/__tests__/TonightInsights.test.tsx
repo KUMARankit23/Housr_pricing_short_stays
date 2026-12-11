@@ -15,44 +15,44 @@ function setup() {
   return renderWithStay(<TonightInsights records={tonight} allRecords={all} properties={propertyViews()} />);
 }
 
-const board = () => screen.getByRole('region', { name: 'Property board' });
+const board = () => screen.getByRole('region', { name: 'All properties' });
 const boardNames = () => within(board()).queryAllByRole('heading', { level: 4 }).map(h => h.textContent);
 const stat = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
 
 describe('TonightInsights KPIs', () => {
   it('headline counts comparable properties only', () => {
     setup();
-    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Housr is the cheapest on 1 of 3 comparable properties');
-    expect(screen.getByText(/Tonight’s market ·/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Housr is the cheapest place to book for 1 of 3 properties');
+    expect(screen.getByText(/Tonight ·/)).toBeInTheDocument();
   });
 
   it('averages Housr and lowest-OTA prices over comparable properties only', () => {
     setup();
     // Gachibowli (₹9,000) has no competitor price, so it must not inflate the average.
-    expect(stat('Avg Housr price')).toBe('₹3,050');
-    expect(stat('Avg lowest OTA')).toBe('₹2,700');
+    expect(stat('Our average price')).toBe('₹3,050');
+    expect(stat('Cheapest other site (avg)')).toBe('₹2,700');
     const gap = ((2000 - 2100) / 2100 + 150 / 3000 + 1000 / 3000) / 3 * 100;
-    expect(stat('Avg gap vs market')).toBe(`+${gap.toFixed(1)}%`);
+    expect(stat('We cost more by')).toBe(`+${gap.toFixed(1)}%`);
   });
 
   it('counts sold-out listings over the latest capture per property and site', () => {
     setup();
     expect(stat('Sold out')).toBe('2 / 12');
     const tiles = screen.getByRole('region', { name: 'Price position summary' });
-    const sold = within(tiles).getByRole('button', { name: /Sold-out listings/ });
+    const sold = within(tiles).getByRole('button', { name: /Sold out/ });
     expect(sold).toBeDisabled();
-    expect(sold).toHaveTextContent('12 listings captured');
-    expect(within(tiles).getByRole('button', { name: /Housr cheapest/ })).toHaveTextContent('1');
-    expect(within(tiles).getByRole('button', { name: /Within 5%/ })).toHaveTextContent('1');
-    expect(within(tiles).getByRole('button', { name: /Above market/ })).toHaveTextContent('1');
+    expect(sold).toHaveTextContent('out of 12 prices checked');
+    expect(within(tiles).getByRole('button', { name: /We are cheapest/ })).toHaveTextContent('1');
+    expect(within(tiles).getByRole('button', { name: /About the same/ })).toHaveTextContent('1');
+    expect(within(tiles).getByRole('button', { name: /We cost more/ })).toHaveTextContent('1');
   });
 
   it('shows an empty headline when nothing is comparable', () => {
     freezeDate();
     mockApi({ 'GET /api/reviews': [] });
     renderWithStay(<TonightInsights records={tonight.filter(r => r.property === 'Housr Gachibowli')} allRecords={[]} properties={[]} />);
-    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Tracking 1 property — waiting for competitor prices to compare');
-    expect(stat('Avg Housr price')).toBe('—');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Watching 1 property. Waiting for prices from other sites to compare.');
+    expect(stat('Our average price')).toBe('—');
     expect(screen.getByText('Not enough history yet. The trend fills in as nightly prices are collected.')).toBeInTheDocument();
   });
 });
@@ -64,20 +64,20 @@ describe('TonightInsights property board', () => {
     expect(boardNames().slice(0, 3)).toEqual(['Housr Koramangala', 'Housr Banjara', 'Housr Wakad']);
     expect(boardNames().slice(3).sort()).toEqual(['Housr Gachibowli', 'Housr Vizag']);
     const kor = within(board()).getByRole('heading', { name: 'Housr Koramangala' }).closest('article')!;
-    expect(kor).toHaveTextContent('₹1,000 (33%)');
+    expect(kor).toHaveTextContent('₹1,000 more (33%)');
     const wakad = within(board()).getByRole('heading', { name: 'Housr Wakad' }).closest('article')!;
     expect(wakad).toHaveTextContent('₹100 cheaper');
     const banjara = within(board()).getByRole('heading', { name: 'Housr Banjara' }).closest('article')!;
     expect(banjara).toHaveTextContent('Sold out');
     const gachi = within(board()).getByRole('heading', { name: 'Housr Gachibowli' }).closest('article')!;
-    expect(gachi).toHaveTextContent('No comparison');
-    expect(gachi).toHaveTextContent('Not captured');
+    expect(gachi).toHaveTextContent('Can’t compare');
+    expect(gachi).toHaveTextContent('Not checked');
   });
 
   it('filters by KPI tile (toggle), chip and search', async () => {
     const { user } = setup();
     const tiles = screen.getByRole('region', { name: 'Price position summary' });
-    const above = within(tiles).getByRole('button', { name: /Above market/ });
+    const above = within(tiles).getByRole('button', { name: /We cost more/ });
     await user.click(above);
     expect(above).toHaveAttribute('aria-pressed', 'true');
     expect(boardNames()).toEqual(['Housr Koramangala']);
@@ -85,7 +85,7 @@ describe('TonightInsights property board', () => {
     await user.click(above);
     expect(boardNames()).toHaveLength(5);
 
-    await user.click(within(board()).getByRole('button', { name: 'No comparison yet' }));
+    await user.click(within(board()).getByRole('button', { name: 'Can’t compare yet' }));
     expect(boardNames().sort()).toEqual(['Housr Gachibowli', 'Housr Vizag']);
     await user.click(within(board()).getByRole('button', { name: 'All' }));
     await user.type(within(board()).getByRole('textbox', { name: 'Search properties' }), 'PUNE');
@@ -131,8 +131,8 @@ describe('TonightInsights CSV exports', () => {
     expect(csv.bom).toBe(true);
     expect(csv.header).toEqual(['Metric', 'Value', 'Formula', 'Properties included']);
     expect(csv.rows.map(r => r[0])).toEqual([
-      'Avg Housr price', 'Avg lowest OTA', 'Avg gap vs market (%)', 'Sold out', 'Captured listings',
-      'Housr cheapest', 'Within 5%', 'Above market', 'No comparison'
+      'Our average price', 'Cheapest other site (avg)', 'We cost more by (%)', 'Sold out', 'Prices checked',
+      'We are cheapest', 'About the same (within 5%)', 'We cost more (over 5%)', 'Can’t compare yet'
     ]);
     expect(csv.rows[0][1]).toBe('3050');
     expect(csv.rows[3][1]).toBe('2');
@@ -143,7 +143,7 @@ describe('TonightInsights CSV exports', () => {
   it('exports the filtered board with its columns and a descriptive name', async () => {
     const downloads = captureDownloads();
     const { user } = setup();
-    await user.click(within(screen.getByRole('region', { name: 'Price position summary' })).getByRole('button', { name: /Above market/ }));
+    await user.click(within(screen.getByRole('region', { name: 'Price position summary' })).getByRole('button', { name: /We cost more/ }));
     await user.click(screen.getByRole('button', { name: /Download CSV/ }));
     await user.click(screen.getByRole('menuitem', { name: /Property board/ }));
     expect(downloads[0].fileName).toBe(`housr-overview-property-board_${TODAY}_above-market.csv`);

@@ -161,7 +161,7 @@ export function usePricingRecords(): RemoteData<PricingRecord[]> {
   }, [load]);
 
   const visible = useMemo(
-    () => (filter.selected ? data.filter(record => filter.matches(record.property, record.city)) : data),
+    () => (filter.active ? data.filter(record => filter.matches(record.property, record.city)) : data),
     [data, filter]
   );
   return { data: visible, loading, error, dataState, updatedAt, retry };
@@ -252,7 +252,7 @@ export function useProperties({ all = false }: { all?: boolean } = {}): RemoteDa
   }, [load]);
 
   const visible = useMemo(
-    () => (all || !filter.selected ? data : data.filter(property => filter.matches(property.name, property.city))),
+    () => (all || !filter.active ? data : data.filter(property => filter.matches(property.name, property.city))),
     [data, filter, all]
   );
   return { data: visible, loading, error, dataState, updatedAt, retry };

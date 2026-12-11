@@ -23,7 +23,7 @@ function renderBar(props: Partial<Parameters<typeof StayDateBar>[0]> = {}) {
       <Probe />
     </StayDateProvider>
   );
-  return { user, bar: screen.getByRole('region', { name: 'Stay date' }) };
+  return { user, bar: screen.getByRole('region', { name: /^(Stay date|Day)$/ }) };
 }
 
 const probe = () => screen.getByTestId('probe').textContent;
@@ -34,21 +34,21 @@ describe('StayDateBar', () => {
     expect(probe()).toBe(`night|${TODAY}|2026-11-25|${TODAY}|true`);
     expect(within(bar).getByText('Tonight')).toBeInTheDocument();
     expect(within(bar).getByText(/Tue,? 8 Dec → Wed,? 9 Dec/)).toBeInTheDocument();
-    expect(within(bar).getByText('13 price captures for this night')).toBeInTheDocument();
+    expect(within(bar).getByText('13 prices saved for this night')).toBeInTheDocument();
     expect(within(bar).queryByRole('button', { name: 'Tonight' })).not.toBeInTheDocument();
     expect(within(bar).getByLabelText('Check-in date')).toHaveValue(TODAY);
   });
 
   it('steps nights with the arrows and returns with the Tonight button', async () => {
     const { user, bar } = renderBar();
-    await user.click(within(bar).getByRole('button', { name: 'Previous night' }));
+    await user.click(within(bar).getByRole('button', { name: 'Night before' }));
     expect(probe()).toContain('night|2026-12-07|');
     expect(within(bar).getByText('Last night')).toBeInTheDocument();
-    expect(within(bar).getByText('3 price captures for this night')).toBeInTheDocument();
-    await user.click(within(bar).getByRole('button', { name: 'Next night' }));
-    await user.click(within(bar).getByRole('button', { name: 'Next night' }));
+    expect(within(bar).getByText('3 prices saved for this night')).toBeInTheDocument();
+    await user.click(within(bar).getByRole('button', { name: 'Night after' }));
+    await user.click(within(bar).getByRole('button', { name: 'Night after' }));
     expect(within(bar).getByText('Tomorrow')).toBeInTheDocument();
-    expect(within(bar).getByText('No prices collected yet for this selection')).toBeInTheDocument();
+    expect(within(bar).getByText('Nothing saved for this night yet')).toBeInTheDocument();
     await user.click(within(bar).getByRole('button', { name: 'Tonight' }));
     expect(probe()).toContain(`night|${TODAY}|`);
   });
@@ -63,8 +63,8 @@ describe('StayDateBar', () => {
     expect(buttons[13]).toHaveAttribute('aria-current', 'date');
     expect(buttons[13]).toHaveTextContent(/^Tue8$/);
     expect(buttons[0]).toHaveTextContent(/^Wed25$/);
-    expect(buttons[12]).toHaveAttribute('title', expect.stringContaining('3 captures'));
-    expect(buttons[11]).toHaveAttribute('title', expect.stringContaining('no data'));
+    expect(buttons[12]).toHaveAttribute('title', expect.stringContaining('3 prices saved'));
+    expect(buttons[11]).toHaveAttribute('title', expect.stringContaining('nothing saved'));
     await user.click(buttons[12]);
     expect(probe()).toContain('night|2026-12-07|');
     expect(within(bar).getAllByRole('button').find(b => b.getAttribute('aria-current') === 'date')).toHaveTextContent('7');
@@ -74,17 +74,17 @@ describe('StayDateBar', () => {
     const { user, bar } = renderBar();
     fireEvent.change(within(bar).getByLabelText('Check-in date'), { target: { value: '2026-12-03' } });
     expect(probe()).toContain('night|2026-12-03|');
-    expect(screen.getByText(/No prices collected for/)).toBeInTheDocument();
-    await user.click(within(bar).getByRole('button', { name: /Latest: 10 Dec/ }));
+    expect(screen.getByText(/No prices saved for/)).toBeInTheDocument();
+    await user.click(within(bar).getByRole('button', { name: /Newest: 10 Dec/ }));
     expect(probe()).toContain('night|2026-12-10|');
   });
 
-  it('shows the empty state with "Show latest night with data"', async () => {
+  it('shows the empty state with "Show the newest night with prices"', async () => {
     const { user } = renderBar();
-    expect(screen.getByText('Tonight’s prices will appear here as soon as the extension captures them.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Show latest night with data/ }));
+    expect(screen.getByText('Tonight’s prices show up here as soon as they are checked.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Show the newest night with prices/ }));
     expect(probe()).toContain('night|2026-12-10|');
-    expect(screen.getByText('Pick another night, or switch to a date range to browse history.')).toBeInTheDocument();
+    expect(screen.getByText('Pick another night above.')).toBeInTheDocument();
   });
 
   it('ignores invalid date input', () => {
@@ -95,17 +95,17 @@ describe('StayDateBar', () => {
 
   it('switches to range mode with from/to inputs and quick spans', async () => {
     const { user, bar } = renderBar();
-    await user.click(within(bar).getByRole('button', { name: /Date range/ }));
-    expect(within(bar).getByRole('button', { name: /Date range/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(bar).getByText('Check-ins between')).toBeInTheDocument();
+    await user.click(within(bar).getByRole('button', { name: /Many nights/ }));
+    expect(within(bar).getByRole('button', { name: /Many nights/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(bar).getByText('Nights from … to …')).toBeInTheDocument();
     expect(within(bar).getByText('25 Nov – 8 Dec')).toBeInTheDocument();
-    expect(within(bar).getByText('18 price captures for this range')).toBeInTheDocument(); // all but the future stay
+    expect(within(bar).getByText('18 prices saved for these nights')).toBeInTheDocument(); // all but the future stay
     expect(within(bar).queryByRole('list', { name: 'Recent nights' })).not.toBeInTheDocument();
-    expect(within(bar).getByRole('button', { name: '14d' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(bar).getByRole('button', { name: '14 days' })).toHaveAttribute('aria-pressed', 'true');
 
-    await user.click(within(bar).getByRole('button', { name: '7d' }));
+    await user.click(within(bar).getByRole('button', { name: '7 days' }));
     expect(probe()).toBe(`range|${TODAY}|2026-12-02|${TODAY}|false`);
-    expect(within(bar).getByText('16 price captures for this range')).toBeInTheDocument();
+    expect(within(bar).getByText('16 prices saved for these nights')).toBeInTheDocument();
 
     fireEvent.change(within(bar).getByLabelText('To check-in'), { target: { value: '2026-12-01' } });
     expect(probe()).toBe(`range|${TODAY}|2026-12-01|2026-12-02|false`); // reversed range is swapped
@@ -119,13 +119,13 @@ describe('StayDateBar', () => {
   it('forceRange shows the range without switching the shared mode', async () => {
     const { user, bar } = renderBar({ forceRange: true });
     expect(within(bar).queryByRole('group', { name: 'View mode' })).not.toBeInTheDocument();
-    await user.click(within(bar).getByRole('button', { name: '30d' }));
+    await user.click(within(bar).getByRole('button', { name: '30 days' }));
     expect(probe()).toBe(`night|${TODAY}|2026-11-09|${TODAY}|true`);
   });
 
   it('says loading while prices load', () => {
     renderBar({ loading: true });
-    expect(screen.getByText('Loading prices…')).toBeInTheDocument();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
   });
 });
 
@@ -167,5 +167,22 @@ describe('StayDateProvider', () => {
   it('throws a clear error outside the provider', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(() => render(<Probe />)).toThrow('useStayDate must be used inside <StayDateProvider>');
+  });
+
+  it('nightOnly hides the "Many nights" switch and keeps the strip', () => {
+    renderBar({ nightOnly: true });
+    const bar = screen.getByRole('region', { name: 'Stay date' });
+    expect(within(bar).queryByRole('button', { name: /Many nights/ })).not.toBeInTheDocument();
+    expect(within(bar).getByText('Pick a night')).toBeInTheDocument();
+    expect(within(bar).getByRole('list', { name: 'Recent nights' })).toBeInTheDocument();
+  });
+
+  it('kind="day" talks about days (guest stars) instead of nights', () => {
+    renderBar({ nightOnly: true, kind: 'day', noun: 'star check' });
+    const bar = screen.getByRole('region', { name: 'Day' });
+    expect(within(bar).getByText('Pick a day')).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Day before' })).toBeInTheDocument();
+    expect(within(bar).getByRole('list', { name: 'Recent days' })).toBeInTheDocument();
+    expect(within(bar).getByText('13 star checks saved for this day')).toBeInTheDocument();
   });
 });

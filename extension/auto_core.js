@@ -520,7 +520,8 @@
     if (ok) return { ...base, status: "ok", reason: action || "saved", retryAt: null };
     if (A.NO_RETRY_REASONS.includes(reason)) return { ...base, status: "failed", reason, retryAt: null };
     const retriesUsed = attempts - 1;
-    const maxRetries = policy && policy.maxRetries != null ? policy.maxRetries : A.MAX_RETRIES;
+    const policyMax = policy && policy.maxRetries != null ? policy.maxRetries : A.MAX_RETRIES;
+    const maxRetries = A.RETRY_LIMITS[reason] != null ? Math.min(policyMax, A.RETRY_LIMITS[reason]) : policyMax;
     const delayMinutes = policy && policy.retryDelayMinutes != null ? policy.retryDelayMinutes : A.RETRY_DELAY_MINUTES;
     if (retriesUsed < maxRetries) {
       return { ...base, status: "retry", reason, retryAt: nowMs + delayMinutes * 60000 };
@@ -577,6 +578,12 @@
 
   /** Failures that retrying cannot fix. */
   A.NO_RETRY_REASONS = ["needs_booking_link", "bad_url", "settings_missing", "wrong_hotel"];
+
+  /** Failures that are almost always permanent get fewer retries than the run policy allows.
+   *  Live 11 Dec 2026: two removed listings (One Tree Stays Arjun Marg on MakeMyTrip, Saltstayz
+   *  Express on Goibibo) were reloaded every 10 min, 6 times each, for the same "listing not found".
+   *  One retry still rescues a page that was only slow to show the hotel name. */
+  A.RETRY_LIMITS = { listing_unavailable: 1 };
 
   /** housrstays.com pages are brochures without prices; Housr prices need the letsbook.me booking link. */
   A.needsBookingLink = (item) => {

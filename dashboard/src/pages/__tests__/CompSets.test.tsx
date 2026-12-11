@@ -48,7 +48,8 @@ describe('Comp Sets page', () => {
     expect(screen.queryByRole('group', { name: /price basis/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Before tax' })).not.toBeInTheDocument();
     expect(within(card).getByText('Hold')).toBeInTheDocument();
-    expect(screen.getByText('1')).toBeInTheDocument();   // one competitor needs links
+    // one competitor needs links (the date strip also has a "1", so read the tile itself)
+    expect(screen.getByText('Competitors needing links').closest('.rounded-lg')).toHaveTextContent(/needing links\D*1\D*Add links/);
 
     await userEvent.click(card);
     const table = await screen.findByRole('table');

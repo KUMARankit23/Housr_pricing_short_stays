@@ -4,7 +4,7 @@ import { PAGES, type PageId } from '../../lib/pageMeta';
 import { PropertyThumb } from './PropertySearch';
 
 /** Pages that show something about one property, in the order a property manager reads them. */
-const PROPERTY_PAGES: PageId[] = ['overview', 'pricing', 'intelligence', 'compsets', 'analytics', 'ratings', 'management', 'logs'];
+const PROPERTY_PAGES: PageId[] = ['prices', 'comps', 'reviews'];
 
 interface PropertyFilterBarProps {
   currentPage: PageId;
@@ -24,7 +24,7 @@ export const PropertyFilterBar: React.FC<PropertyFilterBarProps> = ({ currentPag
       <div className="flex min-w-0 items-center gap-3">
         <PropertyThumb name={selected.name} size={36} />
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Showing only</p>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Only showing</p>
           <p className="truncate text-sm font-bold text-ink-primary">
             {selected.name}{selected.city && <span className="font-medium text-ink-secondary"> · {selected.city}</span>}
           </p>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nextHistory } from '../useNavHistory';
-import { PAGE_IDS, PAGES, pageFromHash } from '../../lib/pageMeta';
+import { HOME_PAGE, MAIN_TABS, MORE_GROUPS, MORE_PAGES, PAGE_IDS, PAGES, pageFromHash } from '../../lib/pageMeta';
 
 describe('nextHistory', () => {
   it('pushes new pages, pops on a step back, ignores repeats', () => {
@@ -17,19 +17,30 @@ describe('nextHistory', () => {
 });
 
 describe('pageMeta', () => {
-  it('every page has a label, group, description and at least one takeaway', () => {
+  it('every page has a label, hint, description and at least one takeaway', () => {
     for (const id of PAGE_IDS) {
       const p = PAGES[id];
       expect(p.id).toBe(id);
-      expect(p.label && p.title && p.group && p.description).toBeTruthy();
+      expect(p.label && p.title && p.hint && p.description).toBeTruthy();
       expect(p.takeaways.length).toBeGreaterThan(0);
     }
   });
 
-  it('reads the page from a hash', () => {
+  it('has three main tabs and puts every other page under More, once', () => {
+    expect(MAIN_TABS).toEqual(['prices', 'comps', 'reviews']);
+    expect(MAIN_TABS.map(id => PAGES[id].label)).toEqual(['Prices', 'Competitors', 'Reviews']);
+    expect(MORE_PAGES).toEqual(MORE_GROUPS.flatMap(g => g.pages));
+    expect([...MAIN_TABS, ...MORE_PAGES].sort()).toEqual([...PAGE_IDS].sort());
+    expect(new Set(MORE_PAGES).size).toBe(MORE_PAGES.length);
+    expect(MORE_GROUPS.map(g => g.title)).toEqual(['Charts & analysis', 'Data & setup']);
+  });
+
+  it('reads the page from a hash; unknown or empty → the Prices tab (home)', () => {
+    expect(HOME_PAGE).toBe('prices');
     expect(pageFromHash('#overview?property=A')).toBe('overview');
     expect(pageFromHash('#ratings')).toBe('ratings');
-    expect(pageFromHash('#nope')).toBe('overview');
-    expect(pageFromHash('')).toBe('overview');
+    expect(pageFromHash('#comps')).toBe('comps');
+    expect(pageFromHash('#nope')).toBe('prices');
+    expect(pageFromHash('')).toBe('prices');
   });
 });

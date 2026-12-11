@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePropertyFilter } from './propertyFilterContext';
 import { apiGetShared, readPersisted } from '../services/api';
 import type { GuestReview, ReviewSnapshot } from '../types/review';
+import { isTrackedProperty } from '../lib/portfolio';
 
 const REFRESH_MS = 5 * 60_000;
 
@@ -34,7 +35,9 @@ function toSnapshot(value: unknown): ReviewSnapshot | null {
 }
 
 /** Latest MakeMyTrip / Goibibo rating snapshot per property (refreshed every 5 minutes). */
-const parseSnapshots = (json: unknown) => (Array.isArray(json) ? json.map(toSnapshot).filter((x): x is ReviewSnapshot => x !== null) : []);
+const parseSnapshots = (json: unknown) => (Array.isArray(json)
+  ? json.map(toSnapshot).filter((x): x is ReviewSnapshot => x !== null && isTrackedProperty(x.property))
+  : []);
 
 export function useReviews() {
   const filter = usePropertyFilter();
@@ -62,7 +65,7 @@ export function useReviews() {
   }, [load]);
 
   // Narrowed to the property chosen in the header search (if any).
-  const visible = useMemo(() => (filter.selected ? data.filter(s => filter.matches(s.property, s.city)) : data), [data, filter]);
+  const visible = useMemo(() => (filter.active ? data.filter(s => filter.matches(s.property, s.city)) : data), [data, filter]);
 
   const byProperty = useCallback(
     (name: string) => visible.filter(s => s.property.trim().toLowerCase() === name.trim().toLowerCase()),

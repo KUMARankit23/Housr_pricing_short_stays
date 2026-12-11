@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePropertyFilter } from './propertyFilterContext';
 import { apiGetShared, readPersisted } from '../services/api';
 import { normalizeHistory, normalizeLog, type RatingPoint, type ReviewLogRow } from '../lib/reviewAnalytics';
+import { onlyTracked } from '../lib/portfolio';
 
 const REFRESH_MS = 5 * 60_000;
 
@@ -46,8 +47,15 @@ export function useReviewHistory() {
   }, [load]);
 
   // Narrowed to the property chosen in the header search (if any).
-  const visibleLog = useMemo(() => (filter.selected ? log.filter(r => filter.matches(r.property, r.city)) : log), [log, filter]);
-  const visibleHistory = useMemo(() => (filter.selected ? history.filter(r => filter.matches(r.property, r.city)) : history), [history, filter]);
+  // Only the dashboard's properties (lib/portfolio).
+  const visibleLog = useMemo(() => {
+    const own = onlyTracked(log, r => r.property);
+    return filter.active ? own.filter(r => filter.matches(r.property, r.city)) : own;
+  }, [log, filter]);
+  const visibleHistory = useMemo(() => {
+    const own = onlyTracked(history, r => r.property);
+    return filter.active ? own.filter(r => filter.matches(r.property, r.city)) : own;
+  }, [history, filter]);
 
   return { log: visibleLog, history: visibleHistory, loading, error, updatedAt, reload: reloadFresh };
 }

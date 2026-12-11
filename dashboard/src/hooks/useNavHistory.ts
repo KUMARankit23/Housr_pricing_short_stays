@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { PAGES, pageFromHash } from '../lib/pageMeta';
+import { HOME_PAGE, PAGES, pageFromHash } from '../lib/pageMeta';
 
 /**
  * In-app navigation history for the Back button. The dashboard routes by location hash, so the
@@ -14,16 +14,16 @@ export function nextHistory(stack: string[], hash: string): string[] {
 }
 
 export interface BackTarget {
-  /** Label for the button, e.g. "Overview" */
+  /** Label for the button, e.g. "Prices" */
   label: string;
   go: () => void;
 }
 
 export function useNavHistory(): BackTarget | null {
-  const [stack, setStack] = useState<string[]>(() => [window.location.hash || '#overview']);
+  const [stack, setStack] = useState<string[]>(() => [window.location.hash || `#${HOME_PAGE}`]);
 
   useEffect(() => {
-    const onChange = () => setStack(current => nextHistory(current, window.location.hash || '#overview'));
+    const onChange = () => setStack(current => nextHistory(current, window.location.hash || `#${HOME_PAGE}`));
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
   }, []);
@@ -31,11 +31,11 @@ export function useNavHistory(): BackTarget | null {
   const current = stack[stack.length - 1];
   const previous = stack.length >= 2 ? stack[stack.length - 2] : null;
   const goBack = useCallback(() => window.history.back(), []);
-  const goOverview = useCallback(() => { window.location.hash = 'overview'; }, []);
+  const goHome = useCallback(() => { window.location.hash = HOME_PAGE; }, []);
 
   // From a detail view ("#overview?property=X") the step back closes the detail.
   if (previous) return { label: PAGES[pageFromHash(previous)].label, go: goBack };
-  // Opened straight on a page or a detail view: Back leads to the overview.
-  if (current.replace(/^#/, '') !== 'overview') return { label: PAGES.overview.label, go: goOverview };
+  // Opened straight on a page or a detail view: Back leads home (the Prices tab).
+  if (current.replace(/^#/, '') !== HOME_PAGE) return { label: PAGES[HOME_PAGE].label, go: goHome };
   return null;
 }

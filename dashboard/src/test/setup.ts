@@ -5,6 +5,13 @@ import { resetApi, apiFetchDelegate } from './api';
 import { clearPricingCache } from '../services/sheetsApi';
 import { clearSharedGets } from '../services/api';
 
+// Most tests use made-up property names. The 15-property limit (lib/portfolio) is switched off
+// here and tested on its own in lib/__tests__/portfolio.test.ts (which uses the real module).
+vi.mock('../lib/portfolio', async importOriginal => {
+  const real = await importOriginal<typeof import('../lib/portfolio')>();
+  return { ...real, isTrackedProperty: () => true, onlyTracked: <T,>(rows: T[]) => rows };
+});
+
 // One stable fetch for the whole run. useAuth wraps window.fetch when it is first
 // imported, so tests swap the handler (see ./api.ts) instead of replacing fetch.
 window.fetch = apiFetchDelegate as typeof fetch;
