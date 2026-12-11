@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePropertyFilter } from './propertyFilterContext';
 import { apiGetShared, readPersisted } from '../services/api';
 import type { GuestReview, ReviewSnapshot } from '../types/review';
+import type { RatingReading } from '../lib/ratings';
 import { isTrackedProperty } from '../lib/portfolio';
 
 const REFRESH_MS = 5 * 60_000;
@@ -39,10 +40,20 @@ const parseSnapshots = (json: unknown) => (Array.isArray(json)
   ? json.map(toSnapshot).filter((x): x is ReviewSnapshot => x !== null && isTrackedProperty(x.property))
   : []);
 
+/** Google star ratings (the extension saves the rating only, no reviews, as site "google"). */
+const parseGoogle = (json: unknown): RatingReading[] => (Array.isArray(json) ? json : []).flatMap((x): RatingReading[] => {
+  const v = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+  if (v.site !== 'google' || typeof v.property !== 'string' || !isTrackedProperty(v.property)) return [];
+  const rating = typeof v.rating === 'number' && Number.isFinite(v.rating) ? v.rating : null;
+  const scale = typeof v.scale === 'number' && Number.isFinite(v.scale) ? v.scale : 5;
+  return [{ property: v.property, site: 'google', rating, scale, updated_at: String(v.updated_at ?? '') }];
+});
+
 export function useReviews() {
   const filter = usePropertyFilter();
   // Starts from the copy saved in this browser (instant), then loads fresh data.
   const [data, setData] = useState<ReviewSnapshot[]>(() => parseSnapshots(readPersisted('/reviews')?.json));
+  const [google, setGoogle] = useState<RatingReading[]>(() => parseGoogle(readPersisted('/reviews')?.json));
   const [error, setError] = useState<string | null>(null);
 
   /** `fresh`: a Reload skips the few-seconds shared answer. */
@@ -52,6 +63,7 @@ export function useReviews() {
       if (!response.ok) throw new Error(`Reviews unavailable (${response.status})`);
       const json: unknown = await response.json();
       setData(parseSnapshots(json));
+      setGoogle(parseGoogle(json));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Reviews unavailable');
@@ -72,5 +84,8 @@ export function useReviews() {
     [visible]
   );
 
-  return { data: visible, error, byProperty };
+  /** Every star reading (MakeMyTrip, Goibibo and Google), for the stars next to property names. */
+  const ratings = useMemo<RatingReading[]>(() => [...data, ...google], [data, google]);
+
+  return { data: visible, error, byProperty, ratings };
 }

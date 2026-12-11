@@ -507,3 +507,69 @@ test('rested sites: fast pace only 3 h after the last MakeMyTrip/Goibibo page', 
   assert.equal(A.lastOtaPage({ lastOtaPageAt: 5, items: { a: { site: 'goibibo', at: 9 }, b: { site: 'housr', at: 99 } } }), 9);
   assert.equal(A.lastOtaPage({ items: { b: { site: 'housr', at: 99 } } }), null);
 });
+
+// Google stars of our properties, from the Google Maps place page (examples seen live 11 Dec 2026).
+test('google: one item per active property, a Maps search for "<property> <city>"', () => {
+  const items = A.googleItems([
+    { property_name: 'Housr Wakad', city: 'Pune', is_active: true },
+    { property_name: 'HSR-1', city: 'Bangalore', is_active: true },
+    { property_name: 'Vizag', city: 'Vizag', is_active: true },
+    { property_name: 'Old', city: 'Pune', is_active: false }
+  ]);
+  assert.deepEqual(items.map((i) => [i.key, i.site, new URL(i.url).searchParams.get('query')]), [
+    ['google|Housr Wakad', 'google', 'Housr Wakad Pune'],
+    ['google|HSR-1', 'google', 'Housr HSR-1 Bangalore'],
+    ['google|Vizag', 'google', 'Housr Vizag']
+  ]);
+  assert.ok(items.every((i) => i.url.startsWith('https://www.google.com/maps/search/?api=1&hl=en&query=')));
+});
+
+test('google: the place must be ours (name and address), never a neighbour', () => {
+  const m = (p, c, name, address) => A.googlePlaceMatches(p, c, { name, address });
+  assert.equal(m('Housr Wakad', 'Pune', 'Housr Co-living In Pune', 'Ground Floor Plot, 276, Wakad Rd, Wakad, Pimpri-Chinchwad, Maharashtra'), true, 'Google name differs, address says Wakad');
+  assert.equal(m('HSR-1', 'Bangalore', 'Housr HSR 1', '1600, 20th Main Rd, HSR Layout, Bengaluru'), true);
+  assert.equal(m('Housr 38 Kondapur', 'Hyderabad', 'Housr 38 Kondapur', 'Botanical Garden Rd, Kondapur, Telangana'), true);
+  assert.equal(m('Housr Phase 1', 'Gurugram', 'Housr Phase 1', 'A-27/17, Sector 28, DLF Phase 1, Gurugram'), true);
+  assert.equal(m('Housr 38 Kondapur', 'Hyderabad', 'Housr 50 Kondapur', 'Kondapur, Telangana'), false, 'another Housr number');
+  assert.equal(m('Housr Wakad', 'Pune', 'Housr Co-living In Pune', 'Baner Rd, Baner, Pune'), false, 'another Housr in the city');
+  assert.equal(m('Housr Wakad', 'Pune', 'Ginger Wakad', 'Wakad, Pune'), false, 'not a Housr place');
+  assert.equal(A.googlePlaceMatches('Housr Wakad', 'Pune', { name: 'Co-living Wakad', address: 'Wakad', website: 'housr.in/pune' }), true, 'Housr website');
+});
+
+test('google: stars and review count from the labels', () => {
+  assert.equal(A.parseGoogleStars('3.9 stars '), 3.9);
+  assert.equal(A.parseGoogleStars('4,5 stars'), 4.5);
+  assert.equal(A.parseGoogleStars(''), null);
+  assert.equal(A.parseGoogleStars('9.1 stars'), null);
+  assert.equal(A.parseGoogleCount('1,221 reviews'), 1221);
+  assert.equal(A.parseGoogleCount(''), null);
+});
+
+test('google: a matching place saves only its stars (no reviews); anything else saves nothing', async () => {
+  const item = A.googleItems([{ property_name: 'Housr Wakad', city: 'Pune', is_active: true }])[0];
+  const deps = (frame) => ({ token: 'T', runId: 1, dates: DATES, openAndExtract: async () => frame });
+  const place = { list: false, name: 'Housr Co-living In Pune', stars: '3.8 stars ', reviews: '602 reviews', address: 'Wakad Rd, Wakad, Pune', website: '' };
+  const page = (g) => ({ title: 'Housr Co-living In Pune - Google Maps', text: 'Housr Co-living In Pune\n3.8\n' + 'x'.repeat(300), google: g });
+  const ok = await A.captureItem(item, deps(page(place)));
+  assert.equal(ok.ok, true);
+  const p = ok.saves[0].payload;
+  assert.deepEqual([p.action, p.site, p.property, p.city, p.rating, p.scale, p.ratings_count, p.reviews_count, p.reviews_json],
+    ['saveReviews', 'google', 'Housr Wakad', 'Pune', 3.8, 5, 602, null, '[]']);
+  assert.equal((await A.captureItem(item, deps(page({ ...place, address: 'Baner, Pune' })))).reason, 'wrong_place');
+  assert.equal((await A.captureItem(item, deps(page({ ...place, stars: '' })))).reason, 'no_rating');
+  assert.equal((await A.captureItem(item, deps(page({ ...place, list: true })))).reason, 'place_not_found');
+  assert.equal((await A.captureItem(item, deps({ title: 'Sorry', text: 'Our systems have detected unusual traffic from your computer network.' }))).reason, 'captcha');
+  assert.ok(A.NO_RETRY_REASONS.includes('wrong_place'), 'a wrong place is never retried');
+});
+
+test('google: a pinned property opens its own place page and saves when it is a Housr place', async () => {
+  const [item] = A.googleItems([{ property_name: 'Housr 50 Sia Life', city: 'Hyderabad', is_active: true }]);
+  assert.equal(item.url, 'https://www.google.com/maps/place/?hl=en&q=place_id:' + A.GOOGLE_PLACES['Housr 50 Sia Life']);
+  const deps = (g) => ({ token: 'T', runId: 1, dates: DATES, openAndExtract: async () => ({ title: 'Housr Coliving - Google Maps', text: 'Housr Coliving\n4.4\n' + 'x'.repeat(300), google: g }) });
+  const place = { list: false, name: 'Housr Coliving', stars: '4.4 stars ', reviews: '271 reviews', address: 'Plot no 151 & 152, Kondapur, Hyderabad', website: 'housr.in' };
+  const ok = await A.captureItem(item, deps(place));
+  assert.equal(ok.ok, true, 'Google name has no "50 Sia Life", but the place is pinned');
+  assert.equal(ok.saves[0].payload.rating, 4.4);
+  assert.equal((await A.captureItem(item, deps({ ...place, name: 'Sia Life Hospital', website: 'sialife.in' }))).reason, 'wrong_place', 'still must be a Housr place');
+  assert.ok(A.googleItems([{ property_name: 'Housr Wakad', city: 'Pune', is_active: true }])[0].url.includes('/maps/search/'), 'others still search by name');
+});

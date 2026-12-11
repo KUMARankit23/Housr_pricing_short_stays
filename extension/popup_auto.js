@@ -3,6 +3,9 @@
 (function () {
   const el = (id) => document.getElementById(id);
   const REASONS = {
+    wrong_place: "Google showed a different place: nothing saved",
+    place_not_found: "Google Maps did not open one place",
+    no_rating: "no Google stars on the place",
     captcha: "captcha shown", blocked: "blocked / error page", empty_page: "empty page", no_price: "no price found",
     timeout: "page load timeout", save_failed: "save to sheet failed", date_mismatch: "page shows other dates",
     dates_unverified: "dates not in page URL", bad_url: "bad URL in Property_Master", no_window: "no Chrome window open", needs_booking_link: "needs the letsbook.me booking link", window_closed: "run window (4 h after Run now) closed",
@@ -15,7 +18,7 @@
   };
   // "captcha (window closed)" -> "captcha shown (window closed)"
   const reasonLabel = (r) => { const m = /^(.*?)( \(window closed\))?$/.exec(String(r || "")); return (REASONS[m[1]] || m[1]) + (m[2] || ""); };
-  const SITE_LABEL = { housr: "Housr", makemytrip: "MMT", goibibo: "Goibibo" };
+  const SITE_LABEL = { housr: "Housr", makemytrip: "MMT", goibibo: "Goibibo", google: "Google stars" };
 
   const fmtTime = (ms) => {
     if (!ms) return "-";
@@ -55,7 +58,7 @@
       restEl.textContent = `🐢 Ran less than 3 h ago: a run now uses the slow safe pace. Fast again after ${fmtTime(restedAt)}.`;
       restEl.style.color = "#b45309";
     } else {
-      restEl.textContent = "⚡ Sites rested: the next run uses the fast pace (~1 h for everything).";
+      restEl.textContent = "⚡ Sites rested: the next run uses the fast pace (~1 h 20 min for everything).";
       restEl.style.color = "#0b7f7a";
     }
     if (!s.lastRunStart) el("auto-last").textContent = running ? "running…" : "never";

@@ -625,3 +625,31 @@ test('two runs in a row: the first is fast, a second one 2 h later is safe, one 
   assert.equal((await sim.send({ type: 'auto:runNow' })).ok, true);
   assert.equal(sim.state().runMode, 'fast', '3 h after the last MakeMyTrip/Goibibo page');
 });
+
+const ACTIVE = PROPS.filter((p) => p.is_active).length;
+test('Google stars: read with our prices, saved as Google ratings (no reviews), not in a competitors-only run', async () => {
+  const sim = await runAt({ properties: PROPS, settings: { ...SETTINGS, googleRatings: true } });
+  await sim.runUntil(DAY(16, 0));
+  const google = sim.posts.filter((p) => p.site === 'google');
+  assert.equal(google.length, ACTIVE);
+  for (const g of google) assert.deepEqual([g.action, g.rating, g.ratings_count, g.reviews_json], ['saveReviews', 4.1, 120, '[]']);
+  assert.equal(items(sim)['google|Prop A'].status, 'ok');
+  const comps = createSim({ start: DAY(13), properties: PROPS, compSets: COMPS, settings: { ...SETTINGS, googleRatings: true } });
+  await comps.send({ type: 'auto:runNow', scope: 'comps' });
+  assert.ok(!Object.keys(comps.state().items).some((k) => k.startsWith('google|')));
+});
+
+test('Google stars: a wrong place saves nothing; Google\'s "unusual traffic" page stops Google for the run at once', async () => {
+  const wrong = await runAt({ properties: PROPS, settings: { ...SETTINGS, googleRatings: true }, siteBehaviour: (site) => (site === 'google' ? 'other' : 'ok') });
+  await wrong.runUntil(DAY(16, 0));
+  assert.equal(wrong.posts.filter((p) => p.site === 'google').length, 0);
+  assert.equal(items(wrong)['google|Prop A'].reason, 'wrong_place');
+  assert.equal(opens(wrong).filter((e) => e.site === 'google').length, ACTIVE, 'never retried');
+
+  const blocked = await runAt({ properties: PROPS, settings: { ...SETTINGS, googleRatings: true }, siteBehaviour: (site) => (site === 'google' ? 'captcha' : 'ok') });
+  await blocked.runUntil(DAY(18, 0));
+  assert.equal(opens(blocked).filter((e) => e.site === 'google').length, 1, 'one Google page, then Google is left alone');
+  const own = Object.entries(items(blocked)).filter(([k]) => !k.startsWith('google|'));
+  assert.ok(own.length && own.every(([, v]) => v.status === 'ok' || v.reason === 'needs_booking_link'), 'our prices still saved');
+  assert.equal(items(blocked)['google|Prop B'].reason, 'site_blocked', 'the other Google pages are skipped');
+});

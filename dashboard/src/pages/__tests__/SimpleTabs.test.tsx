@@ -46,9 +46,22 @@ const COMP_PRICES = [
   { captured_at: at(NIGHT, '10:14:00'), checkin: NIGHT, comp_id: 'G-b', comp_set_id: 'GGN-5', competitor: 'Gill Comfort Inn', site: 'goibibo', sold_out: 'YES' }
 ];
 
-function renderPage(page: React.ReactNode) {
+// Our rooms for TODAY (8 Dec 2026), as the backend sends them: Medanta 0 available + 10 sold, Wakad 5 + 30.
+type Rooms = { available: string[][]; sold: string[][]; price?: string[][] };
+let ROOMS: Rooms | null = null;
+const AVAIL_HEAD = ['Property', 'City', 'Total', 'Rates', '12-8'];
+const SOLD_HEAD = ['Property', 'City', '8.Dec'];
+const ROOMS_TODAY: Rooms = {
+  available: [AVAIL_HEAD, ['Housr 38 Medanta', 'Gurugram', '0', '1450', '0'], ['Housr Wakad', 'Pune', '5', '1850', '5']],
+  sold: [SOLD_HEAD, ['Housr 38 Medanta', 'Gurugram', '10'], ['Housr Wakad', 'Pune', '30']],
+  price: [['Property', 'City', '7/12/2026', '8/12/2026'], ['Housr 38 Medanta', 'Gurugram', '1190', '1,232'], ['Housr Wakad', 'Pune', '1700', '']]
+};
+
+function renderPage(page: React.ReactNode, rooms: Rooms | null = ROOMS_TODAY) {
   freezeDate();
+  ROOMS = rooms;
   mockApi({
+    'GET /api/room-availability': () => (ROOMS ? { status: 200, body: ROOMS } : { status: 502, body: { error: 'Upstream unavailable' } }),
     'GET /api/pricing': PRICING,
     'GET /api/properties': PROPERTIES,
     'GET /api/comp-sets': COMP_SETS,
@@ -77,6 +90,11 @@ describe('Prices tab', () => {
     expect(cells.map(c => c.textContent)).toEqual(['₹1,900', '₹1,792Cheapest', '₹1,850']);
     const wakad = rowOf('Housr Wakad');
     expect(within(wakad).getAllByRole('cell').map(c => c.textContent)).toEqual(['Sold out', '₹3,000Cheapest', '—']);
+    // The latest stars under the name: MakeMyTrip, Goibibo and Google (rating only).
+    await waitFor(() => expect(within(wakad).getByTitle('Google: 3.8 out of 5 stars')).toBeInTheDocument());
+    expect(within(wakad).getByTitle('MakeMyTrip: 4.2 out of 5 stars')).toBeInTheDocument();
+    expect(within(wakad).getByTitle('Goibibo: 3.1 out of 5 stars')).toBeInTheDocument();
+    expect(within(medanta).queryByTitle(/out of 5 stars/)).toBeNull();
   });
 
   it('a click opens the details: price parts, last 7 nights (clickable), safe links; Esc closes', async () => {
@@ -129,11 +147,67 @@ describe('Competitors tab', () => {
     const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
     await waitFor(() => expect(within(card).getAllByRole('row')).toHaveLength(4));
     const rows = within(card).getAllByRole('row').slice(1);
-    expect(rows.map(r => r.querySelector('th')?.textContent)).toEqual(['Housr 38 MedantaUs', 'Windchime 853', 'Gill Comfort Inn']);
+    // The name of each hotel, then its latest stars (hidden full names are for screen readers).
+    const names = rows.map(r => r.querySelector('th')?.textContent?.replace(/(MMT|Goibibo)?(MakeMyTrip|Goibibo)\d\.\d out of 5 stars/g, ''));
+    expect(names).toEqual(['Housr 38 MedantaUs', 'Windchime 853', 'Gill Comfort Inn']);
+    expect(within(rows[1]).getByTitle('MakeMyTrip: 4.2 out of 5 stars')).toBeInTheDocument();
     expect(rows[0]).toHaveTextContent('₹1,792');
     expect(rows[1]).toHaveTextContent('₹1,680Cheapest');
     expect(rows[2]).toHaveTextContent('Sold out');
     expect(within(card).queryByText('Closed Hotel')).not.toBeInTheDocument();
+  });
+
+  it('shows our rooms total, available, sold and last sold price that night, with Sold out at 0 available', async () => {
+    renderPage(<SimpleCompetitors />);
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    const rooms = await within(card).findByRole('group', { name: /our rooms on/i });
+    expect(rooms).toHaveTextContent(/Total\s*10/);
+    expect(rooms).toHaveTextContent(/Available\s*0/);
+    expect(rooms).toHaveTextContent(/Sold\s*10/);
+    expect(rooms).toHaveTextContent(/Last sold at\s*₹1,232/);
+    expect(within(rooms).getByText('Sold out')).toBeInTheDocument();
+    expect(rooms).not.toHaveTextContent(/revenue/i);
+    // The prices table is unchanged.
+    await waitFor(() => expect(within(card).getAllByRole('row')).toHaveLength(4));
+  });
+
+  it('rooms left is not sold out', async () => {
+    renderPage(<SimpleCompetitors />, { ...ROOMS_TODAY, available: [AVAIL_HEAD, ['Housr 38 Medanta', 'Gurugram', '9', '1450', '9']] });
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    const rooms = await within(card).findByRole('group', { name: /our rooms on/i });
+    expect(rooms).toHaveTextContent(/Total\s*19/);
+    expect(rooms).toHaveTextContent(/Available\s*9/);
+    expect(rooms).toHaveTextContent(/Sold\s*10/);
+    expect(within(rooms).queryByText('Sold out')).not.toBeInTheDocument();
+  });
+
+  it('a night the sheet does not have says so, and never shows a made-up 0', async () => {
+    sessionStorage.setItem('housr-stay-selection', JSON.stringify({ mode: 'night', night: addDays(TODAY, 5) }));
+    renderPage(<SimpleCompetitors />);
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    expect(await within(card).findByText(/not in the bookings sheet/i)).toBeInTheDocument();
+    expect(within(card).queryByRole('group', { name: /our rooms on/i })).not.toBeInTheDocument();
+    sessionStorage.clear();
+  });
+
+  it('a change in the sheet shows when the page re-checks (here: coming back to the tab)', async () => {
+    renderPage(<SimpleCompetitors />);
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    const band = () => within(card).getByRole('group', { name: /our rooms on/i });
+    await waitFor(() => expect(within(band()).getByText('Sold out')).toBeInTheDocument());
+    ROOMS = { available: [AVAIL_HEAD, ['Housr 38 Medanta', 'Gurugram', '3', '1450', '3']], sold: [SOLD_HEAD, ['Housr 38 Medanta', 'Gurugram', '7']] };
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(band()).toHaveTextContent(/Available\s*3/));
+    expect(band()).toHaveTextContent(/Sold\s*7/);
+    expect(within(band()).queryByText('Sold out')).not.toBeInTheDocument();
+  });
+
+  it('room availability failing leaves the prices untouched', async () => {
+    renderPage(<SimpleCompetitors />, null);
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    expect(await screen.findByText(/our rooms could not be loaded/i)).toBeInTheDocument();
+    expect(within(card).queryByRole('group', { name: /our rooms on/i })).not.toBeInTheDocument();
+    await waitFor(() => expect(within(card).getAllByRole('row')).toHaveLength(4));
   });
 
   it('a hotel opens its details; our own row opens the price details', async () => {

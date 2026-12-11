@@ -28,5 +28,6 @@ export function propertyViews(): PropertyView[] {
 }
 
 export function snapshotsFor(property: string): ReviewSnapshot[] {
-  return reviewSnapshots().filter(s => s.property === property) as ReviewSnapshot[];
+  // Like useReviews: MakeMyTrip / Goibibo snapshots only (Google rows are stars, not reviews).
+  return reviewSnapshots().filter(s => s.property === property && (s.site === 'makemytrip' || s.site === 'goibibo')) as ReviewSnapshot[];
 }

@@ -239,7 +239,10 @@ function doGet(e) {
 
       case "compPricing":
         return sendJson(getCompPricing(ss, e.parameter));
-      
+
+      case "roomAvailability":
+        return sendJson(getRoomAvailability());
+
       default:
         return sendError("Unknown action: " + action, 400);
     }
@@ -1321,6 +1324,62 @@ function markCaptureSeen_(id) {
   const key = captureKey_(id);
   if (!key || typeof CacheService === "undefined") return;
   try { CacheService.getScriptCache().put(key, "1", 21600); } catch (e) { /* a cache failure must never lose a save */ }
+}
+
+/**
+ * Our rooms per property per night from the short-stay bookings sheet (a separate, private
+ * spreadsheet whose id lives in the script property SS_BOOKINGS_SHEET_ID, never in code):
+ *   available: the "Daily Availability SS Rooms" tab as shown (rooms still empty per night)
+ *   sold:      the "Daily Booked" tab reduced to property, city and the Nights (rooms sold)
+ *              column of each date. Revenue columns are dropped here, so they never leave Google.
+ *   price:     the "Daily ARR" tab (average price per sold room per night), property rows only.
+ * City summary rows (an average price where the city should be) are dropped from both.
+ */
+const ROOM_AVAILABILITY_TAB = "Daily Availability SS Rooms";
+const ROOM_AVAILABILITY_GID = 624527905;
+const ROOMS_SOLD_TAB = "Daily Booked";
+const ROOMS_SOLD_GID = 0;
+const ROOMS_PRICE_TAB = "Daily ARR";
+const ROOMS_PRICE_GID = 1923776390;
+function roomTab_(book, name, gid) {
+  return book.getSheetByName(name) || book.getSheets().filter(function (s) { return s.getSheetId() === gid; })[0] || null;
+}
+/**
+ * A per-date tab → [["Property","City", date, …], [name, city, value, …]] for property rows only.
+ * Each date heads its own column (in Daily Booked the Nights column; Revenue, the column after
+ * it, is never taken). The "Nights / Revenue" labels under the dates are not trusted: on
+ * 11 Dec 2026 a stray extra "Nights" label shifted every label after 19 Dec by one column.
+ */
+function roomDateRows_(values, isDate) {
+  let h = -1;
+  for (let r = 0; r < Math.min(values.length, 6) && h < 0; r++) if (values[r].some(isDate)) h = r;
+  if (h < 0) return [];
+  const cols = [];
+  values[h].forEach(function (cell, i) { if (isDate(String(cell).trim())) cols.push({ label: String(cell).trim(), col: i }); });
+  const out = [["Property", "City"].concat(cols.map(function (c) { return c.label; }))];
+  values.slice(h + 1).forEach(function (row) {
+    const name = String(row[0] || "").trim(), city = String(row[1] || "").trim();
+    if (!name || !city || /^[\d.,\s₹-]+$/.test(city)) return;   // blank, or a city summary row (ARR in the city cell)
+    out.push([name, city].concat(cols.map(function (c) { return String(row[c.col] == null ? "" : row[c.col]); })));
+  });
+  return out;
+}
+const SOLD_DATE_RX = /^\d{1,2}\.\s*[A-Za-z]{3}/;      // "11.Dec"
+const PRICE_DATE_RX = /^\d{1,2}\/\d{1,2}\/\d{4}$/;   // "11/12/2026" (day/month/year)
+function getRoomAvailability() {
+  const id = PropertiesService.getScriptProperties().getProperty("SS_BOOKINGS_SHEET_ID");
+  if (!id) return { ok: false, error: "Room availability is not set up (SS_BOOKINGS_SHEET_ID)" };
+  const book = SpreadsheetApp.openById(id);
+  const avail = roomTab_(book, ROOM_AVAILABILITY_TAB, ROOM_AVAILABILITY_GID);
+  if (!avail) return { ok: false, error: "Room availability tab not found" };
+  const booked = roomTab_(book, ROOMS_SOLD_TAB, ROOMS_SOLD_GID);
+  const price = roomTab_(book, ROOMS_PRICE_TAB, ROOMS_PRICE_GID);
+  const test = function (rx) { return function (h) { return rx.test(String(h).trim()); }; };
+  return { ok: true, data: {
+    available: avail.getDataRange().getDisplayValues(),
+    sold: booked ? roomDateRows_(booked.getDataRange().getDisplayValues(), test(SOLD_DATE_RX)) : [],
+    price: price ? roomDateRows_(price.getDataRange().getDisplayValues(), test(PRICE_DATE_RX)) : []
+  } };
 }
 
 /** Competitor captures, newest kept when the limit is hit, returned oldest first (like getPricingRecords). */

@@ -118,6 +118,8 @@ export function reviewSnapshots(today = TODAY) {
       ]
     },
     { property: 'Housr Banjara', city: 'Hyderabad', site: 'goibibo', rating: null, scale: 5, label: '', ratings_count: null, reviews_count: null, updated_at: '', reviews: [] },
+    // Google: the star rating only (the extension saves no Google reviews).
+    { property: 'Housr Wakad', city: 'Pune', site: 'google', rating: 3.8, scale: 5, label: '', ratings_count: 602, reviews_count: null, updated_at: `${today}T08:10:00.000Z`, reviews: [] },
     { property: 'Bad row', site: 'amazon' }
   ];
 }
