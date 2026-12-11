@@ -59,17 +59,21 @@
   //  - a fully sold-out night still lists every plan WITH prices, each marked "Sold Out", plus
   //    "Rooms available from 13 Dec / Update your check-in to view available rooms".
   //  So a Housr price only counts when its plan is not marked "Sold Out".
-  const HOUSR_OFFER = /(?:₹\s*([\d,]+(?:\.\d+)?)(?![\d,.])\s*)?₹\s*([\d,]+(?:\.\d+)?)\s*Total for[\s\S]{0,60}?\+\s*₹\s*([\d,]+(?:\.\d+)?)\s*Taxes[\s\S]{0,60}?Total for stay\s*₹\s*([\d,]+(?:\.\d+)?)([^\n]*\n?[^\n]{0,40})/gi;
+  const HOUSR_OFFER = /(?:₹\s*([\d,]+(?:\.\d+)?)(?![\d,.])\s*)?₹\s*([\d,]+(?:\.\d+)?)\s*Total for[\s\S]{0,60}?\+\s*₹\s*([\d,]+(?:\.\d+)?)\s*Taxes[\s\S]{0,60}?Total for stay\s*₹\s*([\d,]+(?:\.\d+)?)([^\n]*(?:\n[^\n]{0,40}){0,2})/gi;
   // Second letsbook layout (live 10 Dec 2026 ~15:00 on Benson, Garrett, Karen, 43 DLF Gachibowli;
   // plans sold with a promo code, e.g. "20% off / Code Housr 20% / Apply code"). The shown amount
   // already INCLUDES taxes and there is no struck price:
   //   "₹4,828.96\nTotal for 1 Night\n₹229.96 Taxes & fees included\nSelect Room"
   //   (the "Best Deal recommended by AI" box repeats a plan as "Total for 1 Room\n•\n1 Night").
-  const HOUSR_OFFER_INCL = /₹\s*([\d,]+(?:\.\d+)?)\s*Total for 1 (?:Room|Night)[^₹]{0,30}?₹\s*([\d,]+(?:\.\d+)?)\s*Taxes\s*&\s*fees\s*included([^\n]*\n?[^\n]{0,40})/gi;
+  const HOUSR_OFFER_INCL = /₹\s*([\d,]+(?:\.\d+)?)\s*Total for 1 (?:Room|Night)[^₹]{0,30}?₹\s*([\d,]+(?:\.\d+)?)\s*Taxes\s*&\s*fees\s*included([^\n]*(?:\n[^\n]{0,40}){0,2})/gi;
   const HOUSR_SOLD_OUT_MARK = /^\s*(?:incl\.?[^\n]*)?\s*sold\s*out\b/i;
+  // A plan is bookable only when its own button is there. A plan with neither "Sold Out" nor a
+  // button was read before the page finished (the labels load after the prices): it never counts
+  // as a price for tonight. (All 49 plans on the 22 live pages of 10 Dec 2026 end in one of the two.)
+  const HOUSR_OPEN_MARK = /^\s*(?:incl\.?[^\n]*)?\s*(?:select\s*room|book\s*now|book\s*this\s*now|add\s*room)\b/i;
   P.HOUSR_NO_ROOMS_RX = /update your check-?in to view available rooms|rooms available from\s+\d{1,2}\s+[a-z]{3}|change your check-?in date to book this room/i;
 
-  /** Every rate plan on a letsbook.me page: {strike, price, taxes, final, soldOut}. */
+  /** Every rate plan on a letsbook.me page: {strike, price, taxes, final, soldOut, open}. */
   P.housrOffers = (text) => {
     const out = [];
     for (const m of String(text || "").matchAll(HOUSR_OFFER)) {
@@ -77,12 +81,12 @@
       if (price == null || taxes == null || final == null || price < 100 || taxes < 0 || taxes > price) continue;
       // The page's own total must add up (paise rounding allowed); otherwise the match is garbage.
       if (Math.abs(price + taxes - final) > 2) continue;
-      out.push({ strike: strike != null && strike > price ? strike : null, price, taxes, final, soldOut: HOUSR_SOLD_OUT_MARK.test(m[5] || "") });
+      out.push({ strike: strike != null && strike > price ? strike : null, price, taxes, final, soldOut: HOUSR_SOLD_OUT_MARK.test(m[5] || ""), open: HOUSR_OPEN_MARK.test(m[5] || "") });
     }
     for (const m of String(text || "").matchAll(HOUSR_OFFER_INCL)) {
       const final = P.parsePrice(m[1]), taxes = P.parsePrice(m[2]);
       if (final == null || taxes == null || taxes < 0 || final - taxes < 100 || taxes > final - taxes) continue;
-      out.push({ strike: null, price: round2(final - taxes), taxes, final, soldOut: HOUSR_SOLD_OUT_MARK.test(m[3] || "") });
+      out.push({ strike: null, price: round2(final - taxes), taxes, final, soldOut: HOUSR_SOLD_OUT_MARK.test(m[3] || ""), open: HOUSR_OPEN_MARK.test(m[3] || "") });
     }
     return out;
   };
@@ -123,7 +127,7 @@
     const t = String(text || "");
     if (site === "housr") {
       // Cheapest plan a guest can actually book tonight; sold-out plans never count.
-      const open = P.housrOffers(t).filter((o) => !o.soldOut);
+      const open = P.housrOffers(t).filter((o) => o.open && !o.soldOut);
       if (!open.length) return null;
       const best = open.reduce((a, b) => (b.final < a.final ? b : a));
       const listed = best.strike || best.price;

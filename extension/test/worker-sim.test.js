@@ -60,7 +60,7 @@ test('happy path: Run now saves every link once for tonight, no tabs left open, 
   assert.equal(items(sim)['Prop C|housr'].status, 'failed');
   assert.ok(!Object.keys(items(sim)).some((k) => k.startsWith('Prop Off')), 'inactive property skipped');
   assert.equal(sim.tabs.size, 0, 'every tab closed');
-  assert.deepEqual(sim.state().runWindow, { startMs: DAY(13), endMs: DAY(16), slot: `manual#${DAY(13)}`, label: 'Manual run' });
+  assert.deepEqual(sim.state().runWindow, { startMs: DAY(13), endMs: DAY(17), slot: `manual#${DAY(13)}`, label: 'Manual run' });
   const last = sim.posts.at(-1).at;
   assert.ok(last - DAY(13, 0) < 15 * 60000, `run finished at ${istHHMM(last)}`);
   assert.equal(sim.alarms['auto-tick'], undefined, 'idle: the tick is cleared');
@@ -83,44 +83,52 @@ test('idle: a leftover tick does nothing and clears itself; the next run uses th
   for (const p of tomorrow) { assert.equal(p.checkin, '2026-12-09'); assert.equal(p.checkout, '2026-12-10'); }
 });
 
-test('captcha twice: retried every 10 minutes and then saved', async () => {
+test('captcha twice: MakeMyTrip + Goibibo pause 30 min, then 45 min, then the page is saved', async () => {
   let mmtTries = 0;
   const sim = await runAt({ properties: PROPS, siteBehaviour: (site, u) => (site === 'makemytrip' && u.searchParams.get('hotelId') === '1' && ++mmtTries <= 2 ? 'captcha' : 'ok') });
-  await sim.runUntil(DAY(14, 0));
+  await sim.runUntil(DAY(15, 0));
   const a = sim.posts.filter((p) => p.property === 'Prop A' && p.site === 'makemytrip');
   assert.equal(a.length, 1);
   assert.equal(mmtTries, 3);
-  assert.ok(a[0].at >= DAY(13, 20) && a[0].at < DAY(13, 40), `saved at ${istHHMM(a[0].at)}`);
+  assert.ok(a[0].at >= DAY(14, 15) && a[0].at < DAY(14, 40), `saved at ${istHHMM(a[0].at)}`);
+  // The lane is shared: no MakeMyTrip or Goibibo page loads while it is paused.
+  const ota = opens(sim).filter((e) => e.site !== 'housr');
+  const blocks = ota.filter((e, i) => i < ota.length - 1 && e.site === 'makemytrip' && /hotelId=1/.test(e.url || '')).slice(0, 2);
+  for (const b of blocks) {
+    const next = ota.find((e) => e.at > b.at);
+    if (next) assert.ok(next.at - b.at >= 30 * 60000, `OTA page ${Math.round((next.at - b.at) / 60000)} min after a captcha`);
+  }
+  // Housr's own site is not paused.
+  assert.ok(sim.posts.filter((p) => p.site === 'housr').every((p) => p.at < DAY(13, 10)));
 });
 
-test('captcha forever: site paused 15 min after every captcha, gives up cleanly, nothing after start + 3 h', async () => {
+test('captcha forever: the lane pauses 30 min, then 45 min, and the 3rd block stops it for the run', async () => {
   const sim = await runAt({ properties: PROPS, siteBehaviour: (site) => (site === 'goibibo' ? 'captcha' : 'ok') });
   await sim.runUntil(DAY(18, 0));
-  const opens = sim.events.filter((e) => e.type === 'open' && e.site === 'goibibo');
-  assert.ok(opens.length >= 10 && opens.length <= 2 * 7, `two goibibo links × at most (1 try + 6 retries), got ${opens.length}`);
-  for (let i = 1; i < opens.length; i++) {
-    assert.ok(opens[i].at - opens[i - 1].at >= 15 * 60000, `goibibo hit again ${Math.round((opens[i].at - opens[i - 1].at) / 60000)} min after a captcha`);
-  }
-  // Other sites keep working while Goibibo is paused.
+  const gi = sim.events.filter((e) => e.type === 'open' && e.site === 'goibibo');
+  assert.equal(gi.length, 3, `3 blocks, then Goibibo is left alone (got ${gi.length})`);
+  assert.ok(gi[1].at - gi[0].at >= 30 * 60000, 'paused 30 min after the 1st block');
+  assert.ok(gi[2].at - gi[1].at >= 45 * 60000, 'paused 45 min after the 2nd block');
+  // MakeMyTrip shares the lane: both its links are saved between the pauses.
   assert.equal(sim.posts.filter((p) => p.site === 'makemytrip').length, 2);
-  assert.ok(opens.every((e) => e.at < DAY(16)), 'no attempts after 4 PM (Run now at 1 PM + 3 h)');
-  assert.equal(items(sim)['Prop A|goibibo'].status, 'failed');
-  assert.match(items(sim)['Prop A|goibibo'].reason, /^captcha/);
+  assert.ok(sim.events.filter((e) => e.type === 'open').every((e) => e.at < gi[2].at + 1000), 'nothing loads after the lane was stopped');
+  for (const k of ['Prop A|goibibo', 'Prop C|goibibo']) assert.equal(items(sim)[k].status, 'failed');
+  assert.ok(Object.values(items(sim)).some((v) => v.reason === 'site_blocked'), 'pages left in the lane are marked site_blocked');
+  assert.match(sim.state().errors.at(-1).where, /site stopped for this run/);
   assert.equal(sim.posts.filter((p) => p.site === 'goibibo').length, 0, 'never saves a captcha page');
+  assert.equal(sim.alarms['auto-tick'], undefined, 'the run is over');
 });
 
-test('Run now at 6 PM: retries keep going until 9 PM, then expire; nothing runs afterwards', async () => {
-  const sim = await runAt({ properties: PROPS, siteBehaviour: (site) => (site === 'goibibo' ? 'captcha' : 'ok') }, DAY(18));
-  await sim.runUntil(DAY(21, 30));
+test('Run now at 6 PM: a page that keeps failing is retried inside 6-10 PM only; nothing runs afterwards', async () => {
+  const sim = await runAt({ properties: PROPS, siteBehaviour: (site) => (site === 'goibibo' ? 'blank' : 'ok') }, DAY(18));
+  await sim.runUntil(DAY(22, 30));
   const gi = opens(sim).filter((e) => e.site === 'goibibo');
-  assert.ok(gi.length > 2, `goibibo retried, ${gi.length} attempts`);
-  assert.ok(gi.some((e) => e.at >= DAY(20)), 'retries still made after 8 PM');
-  assert.ok(gi.every((e) => e.at >= DAY(18) && e.at < DAY(21)), 'every attempt inside 6 PM - 9 PM');
+  assert.equal(gi.length, 2 * 7, `two goibibo links x (1 try + 6 retries), got ${gi.length}`);
+  assert.ok(gi.every((e) => e.at >= DAY(18) && e.at < DAY(22)), 'every attempt inside 6 PM - 10 PM');
   for (const k of ['Prop A|goibibo', 'Prop C|goibibo']) {
     assert.equal(items(sim)[k].status, 'failed');
-    assert.match(items(sim)[k].reason, /^captcha/);
+    assert.match(items(sim)[k].reason, /^empty_page/);
   }
-  assert.ok(Object.values(items(sim)).some((v) => /window closed/.test(v.reason)), 'the last retry was closed off by the window');
   assert.equal(sim.posts.filter((p) => p.site === 'makemytrip').length, 2);
   const count = opens(sim).length;
   await sim.runUntil(DAY(16, 0, 9));
@@ -131,11 +139,11 @@ test('Run now at 6 PM: retries keep going until 9 PM, then expire; nothing runs 
 test('Run now at 2 AM: retries work at night too, for that night', async () => {
   let mmtTries = 0;
   const sim = await runAt({ properties: PROPS, siteBehaviour: (site, u) => (site === 'makemytrip' && u.searchParams.get('hotelId') === '1' && ++mmtTries <= 2 ? 'captcha' : 'ok') }, DAY(2, 0, 9));
-  await sim.runUntil(DAY(3, 0, 9));
+  await sim.runUntil(DAY(4, 0, 9));
   const a = sim.posts.filter((p) => p.property === 'Prop A' && p.site === 'makemytrip');
   assert.equal(a.length, 1); assert.equal(mmtTries, 3);
   assert.equal(a[0].checkin, '2026-12-09');
-  assert.ok(a[0].at >= DAY(2, 20, 9) && a[0].at < DAY(2, 40, 9), `saved at ${istHHMM(a[0].at)}`);
+  assert.ok(a[0].at >= DAY(3, 15, 9) && a[0].at < DAY(3, 40, 9), `saved at ${istHHMM(a[0].at)}`);
 });
 
 test('Google Sheet unreachable at Run now: clear error, the start is not retried by itself; Run now again works', async () => {
@@ -278,8 +286,9 @@ test('Stop run while a page is loading: that page finishes, no retry, nothing el
   assert.equal((await sim.send({ type: 'auto:stop' })).ok, true);
   await sim.runUntil(DAY(15));
   assert.equal(opens(sim).length, 1);
-  const first = items(sim)['Prop A|housr'];
-  assert.equal(first.status, 'failed'); assert.equal(first.reason, 'timeout (window closed)', 'timed out, not retried');
+  const timedOut = Object.values(items(sim)).filter((v) => v.reason === 'timeout (window closed)');
+  assert.equal(timedOut.length, 1, 'the page in flight timed out and was not retried');
+  assert.equal(timedOut[0].status, 'failed');
   assert.ok(!Object.values(items(sim)).some((v) => v.status === 'retry' || v.status === 'pending'));
   assert.equal(sim.tabs.size, 0);
 });
@@ -308,15 +317,15 @@ test('upgrade: an old auto-full alarm and enabled:false never start a run nor bl
 test('Chrome drops the tick alarm mid-run: it is re-created and the retries still happen', async () => {
   let mmtTries = 0;
   const sim = await runAt({ properties: PROPS, siteBehaviour: (site, u) => (site === 'makemytrip' && u.searchParams.get('hotelId') === '1' && ++mmtTries <= 2 ? 'captcha' : 'ok') });
-  await sim.runUntil(DAY(13) + 10000);
-  assert.ok(sim.state().running, 'the run is working');
+  await sim.runUntil(DAY(13) + 1000);
+  assert.ok(sim.state().running, 'the run is working (first page loading)');
   delete sim.alarms['auto-tick'];
   await sim.runUntil(DAY(13, 5));
   assert.ok(sim.alarms['auto-tick'], 're-created when the run paused');
   delete sim.alarms['auto-tick'];                 // dropped again while waiting for a retry
   await sim.restartWorker();                      // the worker wakes up for any reason
   assert.ok(sim.alarms['auto-tick'], 're-created on worker start');
-  await sim.runUntil(DAY(14, 0));
+  await sim.runUntil(DAY(15, 0));
   assert.equal(sim.posts.filter((p) => p.property === 'Prop A' && p.site === 'makemytrip').length, 1);
   assert.equal(mmtTries, 3);
 });
@@ -380,22 +389,28 @@ const MANY = Array.from({ length: 8 }, (_, i) => ({
   goibibo_url: `https://www.goibibo.com/hotels/prop-${i}-hotel-in-pune-${200 + i}/`
 }));
 
-test('pace: one tab at a time, every site rests its own gap, sites fill each other\'s rests', async () => {
-  const sim = await runAt({ properties: MANY });
-  await sim.runUntil(DAY(14, 0));
+test('safe pace (a run within 3 h of the last one): one tab at a time; MakeMyTrip + Goibibo share one lane (pages start 40-60 s apart, at most 15 per 10 min); Housr fills the rests', async () => {
+  const sim = await runAt({ properties: MANY, settings: { ...SETTINGS, auto: { lastOtaPageAt: DAY(11) } } });
+  assert.equal(sim.state().runMode, 'safe');
+  await sim.runUntil(DAY(15, 0));
   assert.equal(sim.posts.length, MANY.length * 3);
   const ev = sim.events.filter((e) => e.type === 'open' || e.type === 'read-done');
   const opens = ev.filter((e) => e.type === 'open');
   for (let i = 1; i < ev.length; i++) assert.notEqual(ev[i].type, ev[i - 1].type, 'a page is read before the next one opens');
-  const lastDone = {};
+  let lastHousrDone = null;
   ev.forEach((e, i) => {
-    if (e.type === 'read-done') { lastDone[ev[i - 1].site] = e.at; return; }
-    const min = { housr: 3000, makemytrip: 12000, goibibo: 24000 }[e.site];   // 1 PM: MMT 12-25 s, Goibibo x2, Housr 3-5 s
-    if (lastDone[e.site] != null) assert.ok(e.at - lastDone[e.site] >= min, `${e.site} rested only ${(e.at - lastDone[e.site]) / 1000}s`);
+    if (e.type === 'read-done') { if (ev[i - 1].site === 'housr') lastHousrDone = e.at; return; }
+    if (e.site === 'housr' && lastHousrDone != null) assert.ok(e.at - lastHousrDone >= 3000, `Housr rested only ${(e.at - lastHousrDone) / 1000}s`);
   });
+  const ota = opens.filter((e) => e.site !== 'housr');
+  for (let i = 1; i < ota.length; i++) assert.ok(ota[i].at - ota[i - 1].at >= 40000, `${ota[i].site} started ${(ota[i].at - ota[i - 1].at) / 1000}s after the previous MakeMyTrip/Goibibo page`);
+  for (const e of ota) {
+    const inTen = ota.filter((x) => x.at >= e.at && x.at < e.at + 10 * 60000).length;
+    assert.ok(inTen <= 15, `${inTen} MakeMyTrip/Goibibo pages in 10 min`);
+  }
+  // Housr pages are loaded during the lane's rests: they add (almost) nothing to the run.
   const span = opens.at(-1).at - opens[0].at;
-  const oldSpan = (opens.length - 1) * 18500;              // old loop: one 12-25 s gap after every page
-  assert.ok(span < oldSpan * 0.75, `run took ${Math.round(span / 1000)}s, old loop ~${Math.round(oldSpan / 1000)}s`);
+  assert.ok(span <= ota.length * 60000, `run took ${Math.round(span / 1000)}s for ${ota.length} MakeMyTrip/Goibibo pages`);
   assert.equal(sim.state().outbox.length, 0, 'every row sent');
   assert.ok(Object.values(items(sim)).every((v) => v.status === 'ok' && v.reason === 'appended'), 'items show what the sheet did');
 });
@@ -444,14 +459,14 @@ test('outbox: sheet unreachable for a while: pages keep loading, rows are sent l
 
 test('outbox: sheet down for good: items end as save_failed and are retried by the run, never duplicated', async () => {
   const sim = await runAt({ properties: PROPS, sheet: { failPostTimes: 1e9 } });
-  await sim.runUntil(DAY(16, 30));
+  await sim.runUntil(DAY(17, 30));
   assert.equal(sim.posts.length, 0);
   const savable = Object.values(items(sim)).filter((v) => v.reason !== 'needs_booking_link');
   assert.equal(savable.length, SAVABLE);
   assert.ok(savable.every((v) => v.status === 'failed' && /save_failed/.test(v.reason)), JSON.stringify(savable.map((v) => v.status + ':' + v.reason)));
   assert.equal(sim.state().outbox.length, 0, 'nothing left behind');
-  const after4 = sim.events.filter((e) => e.type === 'open' && e.at >= DAY(16, 0));
-  assert.equal(after4.length, 0, 'no page after 4 PM');
+  const after4 = sim.events.filter((e) => e.type === 'open' && e.at >= DAY(17, 0));
+  assert.equal(after4.length, 0, 'no page after 5 PM (1 PM + 4 h)');
 });
 
 test('outbox: worker restarts with unsent rows: they are sent after the restart, exactly once', async () => {
@@ -475,12 +490,13 @@ test('ready reader: a page that redirects while being read is read again, not co
   assert.deepEqual(sim.state().siteCooldown || {}, {}, 'no site paused');
 });
 
-test('ready reader: a page we cannot read at all is a block: the site pauses, the others carry on', async () => {
+test('ready reader: a page we cannot read at all is a block: MakeMyTrip + Goibibo pause, Housr carries on', async () => {
   const sim = await runAt({ properties: PROPS, siteBehaviour: (site, u, now) => (site === 'makemytrip' && now < DAY(13, 20) ? 'error-page' : 'ok') });
-  await sim.runUntil(DAY(14, 30));
+  await sim.runUntil(DAY(15, 0));
   assert.equal(items(sim)['Prop A|makemytrip'].status, 'ok', 'saved once the site recovered');
   assert.equal(sim.posts.length, SAVABLE);
-  assert.ok(sim.posts.filter((p) => p.site !== 'makemytrip').every((p) => p.at < DAY(13, 10)), 'other sites were not held up');
+  assert.ok(sim.posts.filter((p) => p.site === 'housr').every((p) => p.at < DAY(13, 10)), 'Housr was not held up');
+  assert.match(sim.state().errors.find((e) => /site paused/.test(e.where)).message, /page could not be read/, 'the log says what the block looked like');
 });
 
 // Goibibo soft block, seen live on 10 Dec 2026: every hotel page came back as an empty "removed" page.
@@ -509,4 +525,103 @@ test('one genuinely dead link: marked "listing not found", no pause for the othe
   assert.equal(sim.posts.length, GI_MANY.length - 1);
   assert.ok(sim.posts.every((p) => p.at < DAY(13, 10)), 'the others were not held up');
   assert.deepEqual(sim.state().siteCooldown || {}, {}, 'no site pause');
+});
+
+// Separate runs (11 Dec 2026): our prices (~35 min) and competitors (~1 h 50 min) instead of one
+// 2 h 20 min run. Same pages, same pace; each button loads only its part.
+const COMPS = {
+  competitors: [
+    { comp_id: 'PNQ-1-wakad-comfort', comp_set_id: 'PNQ-1', competitor: 'Wakad Comfort', city: 'Pune', is_active: true,
+      makemytrip_url: 'https://www.makemytrip.com/hotels/hotel-details/?hotelId=901&city=CTPNQ',
+      goibibo_url: 'https://www.goibibo.com/hotels/wakad-comfort-hotel-in-pune-901/' }
+  ],
+  rules: [{ housr_property: 'Prop A', comp_set_id: 'PNQ-1' }]
+};
+const kindOf = (sim) => Object.values(items(sim)).map((v) => (v.kind === 'comp' ? 'comp' : 'own'));
+
+test('run types: "Our prices" loads only our properties, "Competitors" only competitor pages, "Everything" both', async () => {
+  const own = createSim({ start: DAY(13), properties: PROPS, compSets: COMPS });
+  await own.flush();
+  assert.equal((await own.send({ type: 'auto:runNow', scope: 'own' })).ok, true);
+  await own.runUntil(DAY(14));
+  assert.equal(own.posts.length, SAVABLE, 'every one of our links saved');
+  assert.ok(own.posts.every((p) => p.action !== 'saveCompPrice'), 'no competitor page loaded');
+  assert.ok(kindOf(own).every((k) => k === 'own'));
+  assert.equal(own.sheetState.compSetReads || 0, 0, 'the competitor list is not even read');
+  assert.equal(own.state().runScope, 'own');
+
+  const comps = createSim({ start: DAY(13), properties: PROPS, compSets: COMPS });
+  await comps.flush();
+  assert.equal((await comps.send({ type: 'auto:runNow', scope: 'comps' })).ok, true);
+  await comps.runUntil(DAY(14));
+  assert.equal(comps.posts.length, 2, 'the competitor on MakeMyTrip and Goibibo');
+  assert.ok(comps.posts.every((p) => p.action === 'saveCompPrice' && p.comp_id === 'PNQ-1-wakad-comfort'));
+  assert.ok(kindOf(comps).every((k) => k === 'comp'));
+  assert.ok(opens(comps).every((e) => e.site !== 'housr'), 'no Housr page loaded');
+
+  const all = createSim({ start: DAY(13), properties: PROPS, compSets: COMPS });
+  await all.flush();
+  assert.equal((await all.send({ type: 'auto:runNow' })).ok, true, 'no scope (an old popup) = everything');
+  await all.runUntil(DAY(14));
+  assert.equal(all.posts.length, SAVABLE + 2);
+  assert.equal(all.state().runScope, 'all');
+});
+
+test('run types: a competitor run whose list cannot be loaded stops with a clear message; one run at a time', async () => {
+  const sim = createSim({ start: DAY(13), properties: PROPS, compSets: null });
+  await sim.flush();
+  const res = await sim.send({ type: 'auto:runNow', scope: 'comps' });
+  assert.equal(res.ok, false); assert.match(res.error, /competitor list/);
+  assert.equal(opens(sim).length, 0);
+  const res2 = await sim.send({ type: 'auto:runNow', scope: 'own' });
+  assert.equal(res2.ok, true, 'our prices still run without the competitor list');
+  assert.equal((await sim.send({ type: 'auto:runNow', scope: 'comps' })).ok, false, 'refused while a run is going');
+  await sim.runUntil(DAY(14));
+  assert.equal(sim.posts.length, SAVABLE);
+});
+
+test('fast pace (sites rested for 3 h): the morning run of 11 Dec, each site at its own pace', async () => {
+  const sim = await runAt({ properties: MANY, settings: { ...SETTINGS, auto: { lastOtaPageAt: DAY(9, 59) } } });
+  assert.equal(sim.state().runMode, 'fast');
+  await sim.runUntil(DAY(14, 0));
+  assert.equal(sim.posts.length, MANY.length * 3);
+  const ev = sim.events.filter((e) => e.type === 'open' || e.type === 'read-done');
+  for (let i = 1; i < ev.length; i++) assert.notEqual(ev[i].type, ev[i - 1].type, 'one tab at a time');
+  const lastDone = {};
+  ev.forEach((e, i) => {
+    if (e.type === 'read-done') { lastDone[ev[i - 1].site] = e.at; return; }
+    const min = { housr: 3000, makemytrip: 12000, goibibo: 24000 }[e.site];   // morning pace: MMT 12-25 s, Goibibo x2, Housr 3-5 s
+    if (lastDone[e.site] != null) assert.ok(e.at - lastDone[e.site] >= min, `${e.site} rested only ${(e.at - lastDone[e.site]) / 1000}s`);
+  });
+  const opens = ev.filter((e) => e.type === 'open');
+  const gi = opens.filter((e) => e.site === 'goibibo');
+  for (let i = 1; i < gi.length; i++) assert.ok(gi[i].at - gi[i - 1].at <= 60000, 'Goibibo is not slowed down');
+  assert.ok(sim.state().lastOtaPageAt >= DAY(13), 'the last MakeMyTrip/Goibibo page is remembered for the next run');
+});
+
+test('fast run blocked anyway: MakeMyTrip + Goibibo pause 30 min together, then the run finishes at the safe pace', async () => {
+  let blocked = 0;
+  const sim = await runAt({ properties: MANY, siteBehaviour: (site) => (site === 'goibibo' && blocked++ === 2 ? 'captcha' : 'ok') });
+  assert.equal(sim.state().runMode, 'fast');
+  await sim.runUntil(DAY(15, 0));
+  assert.equal(sim.state().runMode, 'safe', 'switched to the safe pace');
+  assert.equal(sim.posts.length, MANY.length * 3, 'every page still saved');
+  const ota = opens(sim).filter((e) => e.site !== 'housr');
+  const cap = ota.findIndex((e, i) => e.site === 'goibibo' && ota.slice(0, i + 1).filter((x) => x.site === 'goibibo').length === 3);
+  assert.ok(ota[cap + 1].at - ota[cap].at >= 30 * 60000, 'no MakeMyTrip or Goibibo page for 30 min after the block');
+  for (let i = cap + 2; i < ota.length; i++) assert.ok(ota[i].at - ota[i - 1].at >= 40000, 'safe pace after the block');
+  assert.match(sim.state().errors.at(-1).message, /fast run switched to the safe pace/);
+});
+
+test('two runs in a row: the first is fast, a second one 2 h later is safe, one 3 h after the last page is fast again', async () => {
+  const sim = await runAt({ properties: PROPS });
+  assert.equal(sim.state().runMode, 'fast');
+  await sim.runUntil(DAY(15, 0));
+  assert.equal((await sim.send({ type: 'auto:runNow', scope: 'own' })).ok, true);
+  assert.equal(sim.state().runMode, 'safe', '2 h after the first run');
+  await sim.runUntil(DAY(18, 30));
+  const last = sim.state().lastOtaPageAt;
+  await sim.runUntil(last + 3 * 3600000 + 60000);
+  assert.equal((await sim.send({ type: 'auto:runNow' })).ok, true);
+  assert.equal(sim.state().runMode, 'fast', '3 h after the last MakeMyTrip/Goibibo page');
 });

@@ -23,7 +23,7 @@ const REVIEW_TEXT = {
   goibibo: '\ngoRating\n\n3.8/5\n\n274 Ratings\n\n127 Reviews\nGT\nGaurav Thakur (Stayed 26 Nov, 2026)\n\nCouple Traveller\n\n4/5\nNice stay\n'
 };
 
-function createSim({ start, properties, siteBehaviour = () => 'ok', sheet = {}, settings = { url: 'https://script.google.com/macros/s/X/exec', token: 'T' } } = {}) {
+function createSim({ start, properties, compSets = null, siteBehaviour = () => 'ok', sheet = {}, settings = { url: 'https://script.google.com/macros/s/X/exec', token: 'T' } } = {}) {
   let now = start;
   const timers = [];
   let timerSeq = 0;
@@ -148,6 +148,11 @@ function createSim({ start, properties, siteBehaviour = () => 'ok', sheet = {}, 
     const method = (init.method || 'GET').toUpperCase();
     if (method === 'GET') {
       if (sheetState.failPropsTimes > 0) { sheetState.failPropsTimes--; throw new Error('network down'); }
+      if (new URL(url).searchParams.get('action') === 'compSets') {
+        sheetState.compSetReads = (sheetState.compSetReads || 0) + 1;
+        if (!compSets) return { ok: true, status: 200, text: async () => JSON.stringify({ ok: false, error: 'no comp sets' }) };
+        return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, data: compSets }) };
+      }
       return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, data: properties }) };
     }
     if (sheetState.failPostTimes > 0) { sheetState.failPostTimes--; throw new Error('ECONNRESET'); }

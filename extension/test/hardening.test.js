@@ -12,6 +12,11 @@ test('MakeMyTrip bot wall ("200-OK" and nothing else) is a block, not an empty p
   assert.equal(A.detectBlock('', '  200-OK \n'), 'blocked');
   assert.equal(A.detectBlock('', 'Loading...'), 'empty_page');
   assert.equal(A.detectBlock('Windchime 853', 'Windchime 853\n₹ 1,665' + LONG), null);
+  // Words like these in house rules or amenities on a full hotel page are not a block page.
+  const rules = 'Hotel Sky\nHouse rules\nPets are forbidden\nRoom service unavailable after 11 PM\n' + 'Room details and amenities. '.repeat(80);
+  assert.equal(A.detectBlock('Hotel Sky', rules), null);
+  assert.equal(A.detectBlock('Access Denied', rules), 'blocked', 'a block named in the title still counts');
+  assert.equal(A.detectBlock('', 'Access Denied\nReference #18.2f' + LONG), 'blocked', 'a short error page still counts');
 });
 
 test('cooldown: a captcha or block pauses that site only; a save clears it', () => {

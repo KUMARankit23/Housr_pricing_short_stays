@@ -19,60 +19,104 @@ test('MinHeap: pops in sorted order for random input, handles empty and duplicat
   assert.deepEqual(out, [...values].sort((a, b) => a - b));
 });
 
-test('gapMs / afterPage: Housr 3-5 s, MakeMyTrip uses the policy gap, a block doubles it (at most x4)', () => {
+test('gapMs / afterPage: Housr 3-5 s; MakeMyTrip and Goibibo share one lane and one gap', () => {
   const am = A.policyAt(T), pm = RUN;   // defaults (no run window) and a manual run
   for (let i = 0; i < 300; i++) {
     const h = S.gapMs('housr', am, {});
     assert.ok(h >= 3000 && h <= 5000, String(h));
-    const m = S.gapMs('makemytrip', am, {});
-    assert.ok(m >= 20000 && m <= 40000, String(m));
-    const m1 = S.gapMs('makemytrip', pm, {});
-    assert.ok(m1 >= 12000 && m1 <= 25000, String(m1));
+    for (const site of ['makemytrip', 'goibibo']) {
+      const g = S.gapMs(site, pm, {});
+      assert.ok(g >= 40000 && g <= 60000, `${site} ${g}`);
+      const d = S.gapMs(site, am, {});
+      assert.ok(d >= 50000 && d <= 75000, `${site} ${d}`);
+    }
   }
-  let pace = {};
-  pace = S.afterPage(pace, 'makemytrip', 1000, { blocked: true, policy: am, rand: 0 });
-  assert.deepEqual(pace.makemytrip, { slowdown: 2, deadStreak: 0, readyAt: 1000 + 40000 });
-  for (let i = 0; i < 5; i++) pace = S.afterPage(pace, 'makemytrip', 1000, { blocked: true, policy: am, rand: 0 });
-  assert.equal(pace.makemytrip.slowdown, 4, 'capped');
-  assert.equal(pace.makemytrip.readyAt, 1000 + 80000);
-  pace = S.afterPage(pace, 'makemytrip', 5000, { policy: am, rand: 0 });
-  assert.equal(pace.makemytrip.slowdown, 4, 'slowdown lasts for the run');
-  const housr = S.afterPage({ housr: { slowdown: 4 } }, 'housr', 0, { policy: am, rand: 0 });
-  assert.equal(housr.housr.readyAt, 3000, 'Housr gap is never slowed');
-  const before = { makemytrip: { readyAt: 1, slowdown: 1 } };
-  const after = S.afterPage(before, 'makemytrip', 1000, { policy: am, rand: 0 });
-  assert.equal(after.makemytrip.readyAt, 21000);
-  assert.equal(before.makemytrip.readyAt, 1, 'inputs are not mutated');
+  assert.equal(S.laneOf('makemytrip'), 'ota'); assert.equal(S.laneOf('goibibo'), 'ota'); assert.equal(S.laneOf('housr'), 'housr');
+  // The gap counts from the START of the page (fast pages are not packed tighter), at least MIN_REST_MS after its end.
+  let pace = S.afterPage({}, 'makemytrip', 30000, { policy: pm, rand: 0, startMs: 10000 });
+  assert.equal(pace.ota.readyAt, 10000 + 40000);
+  assert.equal(S.planNext({ queue: [{ key: 'g|goibibo', site: 'goibibo' }], pace, nowMs: 45000 }).readyAt, 50000, 'Goibibo waits for the MakeMyTrip page');
+  pace = S.afterPage({}, 'goibibo', 90000, { policy: pm, rand: 0, startMs: 10000 });
+  assert.equal(pace.ota.readyAt, 90000 + S.MIN_REST_MS, 'a page slower than the gap still gets a short rest');
+  assert.equal(S.afterPage({}, 'housr', 9000, { policy: pm, rand: 0, startMs: 1000 }).housr.readyAt, 12000, 'Housr counts from the end of its page');
+  const before = { ota: { readyAt: 1, slowdown: 1 } };
+  S.afterPage(before, 'makemytrip', 1000, { policy: am, rand: 0 });
+  assert.equal(before.ota.readyAt, 1, 'inputs are not mutated');
 });
 
-test('planNext: a busy site does not hold up the others', () => {
-  const queue = [{ key: 'A|makemytrip', site: 'makemytrip' }, { key: 'A|goibibo', site: 'goibibo' }];
-  const pace = { makemytrip: { readyAt: T + 30000 } };
+test('afterPage: a block slows the lane x1.5 (at most x3) and counts it; 10 clean pages recover one step', () => {
+  const pm = RUN;
+  let pace = {};
+  pace = S.afterPage(pace, 'goibibo', 1000, { blocked: true, policy: pm, rand: 0 });
+  assert.equal(pace.ota.slowdown, 1.5); assert.equal(pace.ota.blocks, 1);
+  assert.equal(S.blocksOf(pace, 'makemytrip'), 1, 'the block counts for the whole lane');
+  assert.equal(pace.ota.readyAt, 1000 + 40000 * 1.5);
+  for (let i = 0; i < 5; i++) pace = S.afterPage(pace, 'makemytrip', 1000, { blocked: true, policy: pm, rand: 0 });
+  assert.equal(pace.ota.slowdown, 3, 'capped'); assert.equal(pace.ota.blocks, 6);
+  for (let i = 0; i < 9; i++) pace = S.afterPage(pace, 'makemytrip', 1000, { policy: pm, rand: 0 });
+  assert.equal(pace.ota.slowdown, 3, 'not yet');
+  pace = S.afterPage(pace, 'goibibo', 1000, { policy: pm, rand: 0 });
+  assert.equal(pace.ota.slowdown, 2, 'one step back after 10 clean pages');
+  for (let i = 0; i < 20; i++) pace = S.afterPage(pace, 'goibibo', 1000, { policy: pm, rand: 0 });
+  assert.equal(pace.ota.slowdown, 1, 'back to the normal pace');
+  const housr = S.afterPage({ housr: { slowdown: 3 } }, 'housr', 0, { policy: pm, rand: 0 });
+  assert.equal(housr.housr.readyAt, 3000, 'Housr gap is never slowed');
+});
+
+test('cooldownMinutes / dropLane: 30 min, then 45 min; the 3rd block ends the lane for the run', () => {
+  assert.deepEqual([1, 2, 3, 9].map(S.cooldownMinutes), [30, 45, 45, 45]);
+  assert.equal(S.MAX_BLOCKS_PER_RUN, 3);
+  const queue = [{ key: 'a|housr', site: 'housr' }, { key: 'a|makemytrip', site: 'makemytrip' }, { key: 'b|goibibo', site: 'goibibo' }];
+  const items = {
+    'a|housr': { site: 'housr', status: 'pending' }, 'a|makemytrip': { site: 'makemytrip', status: 'pending' },
+    'b|goibibo': { site: 'goibibo', status: 'pending' }, 'c|goibibo': { site: 'goibibo', status: 'retry', retryAt: 5 },
+    'd|makemytrip': { site: 'makemytrip', status: 'ok', reason: 'saved' }
+  };
+  const out = S.dropLane(queue, items, 'ota', 'site_blocked');
+  assert.deepEqual(out.queue.map((q) => q.key), ['a|housr']);
+  assert.equal(out.items['a|makemytrip'].status, 'failed'); assert.equal(out.items['a|makemytrip'].reason, 'site_blocked');
+  assert.equal(out.items['c|goibibo'].status, 'failed'); assert.equal(out.items['c|goibibo'].retryAt, null);
+  assert.equal(out.items['d|makemytrip'], items['d|makemytrip'], 'saved pages stay saved');
+  assert.equal(out.items['a|housr'].status, 'pending', 'Housr carries on');
+  assert.equal(items['a|makemytrip'].status, 'pending', 'inputs are not mutated');
+  // Cooldowns are kept per lane (and the old per-site key is still honoured).
+  let c = A.updateCooldowns({}, 'goibibo', { ok: false, reason: 'captcha' }, 1000, { key: 'ota', minutes: 30 });
+  assert.deepEqual(c, { ota: 1000 + 30 * 60000 });
+  assert.equal(S.planNext({ queue: [{ key: 'x|makemytrip', site: 'makemytrip' }], cooldowns: c, nowMs: 2000 }).readyAt, 1000 + 30 * 60000);
+  c = A.updateCooldowns(c, 'makemytrip', { ok: true }, 5000, { key: 'ota' });
+  assert.deepEqual(c, {});
+  assert.equal(S.planNext({ queue: [{ key: 'x|makemytrip', site: 'makemytrip' }], cooldowns: { makemytrip: 9000 }, nowMs: 2000 }).readyAt, 9000, 'legacy per-site pause');
+});
+
+test('planNext: a busy MakeMyTrip/Goibibo lane does not hold up Housr', () => {
+  const queue = [{ key: 'A|makemytrip', site: 'makemytrip' }, { key: 'A|goibibo', site: 'goibibo' }, { key: 'A|housr', site: 'housr' }];
+  const pace = { ota: { readyAt: T + 30000 } };
   const p = S.planNext({ queue, pace, nowMs: T });
-  assert.equal(p.next.key, 'A|goibibo'); assert.equal(p.fromQueue, true);
-  const all = S.planNext({ queue, pace: { makemytrip: { readyAt: T + 30000 }, goibibo: { readyAt: T + 9000 } }, nowMs: T });
-  assert.equal(all.next, null); assert.equal(all.readyAt, T + 9000, 'tells when the next page may load');
+  assert.equal(p.next.key, 'A|housr'); assert.equal(p.fromQueue, true);
+  const all = S.planNext({ queue: queue.slice(0, 2), pace: { ota: { readyAt: T + 30000 } }, nowMs: T });
+  assert.equal(all.next, null); assert.equal(all.readyAt, T + 30000, 'Goibibo waits for the shared lane too');
+  assert.equal(S.planNext({ queue: queue.slice(0, 2), nowMs: T }).next.key, 'A|makemytrip', 'queue order inside the lane');
   assert.deepEqual(S.planNext({ queue: [], nowMs: T }), { next: null });
 });
 
-test('planNext: keeps queue order inside a site and never looks more than LOOKAHEAD items ahead', () => {
+test('planNext: keeps queue order inside a lane and never looks more than LOOKAHEAD items ahead', () => {
   const queue = [...q('makemytrip', S.LOOKAHEAD), { key: 'late|housr', site: 'housr' }];
-  const busy = { makemytrip: { readyAt: T + 60000 } };
+  const busy = { ota: { readyAt: T + 60000 } };
   const p = S.planNext({ queue, pace: busy, nowMs: T });
   assert.equal(p.next, null, 'the Housr page sits beyond the look-ahead');
   assert.equal(p.readyAt, T + 60000);
-  assert.equal(S.planNext({ queue, nowMs: T }).next.key, 'makemytrip0|makemytrip', 'oldest item of the site first');
+  assert.equal(S.planNext({ queue, nowMs: T }).next.key, 'makemytrip0|makemytrip', 'oldest item of the lane first');
 });
 
-test('planNext: a paused site (after a block) does not use up the look-ahead', () => {
-  const queue = [...q('makemytrip', 30), { key: 'late|goibibo', site: 'goibibo' }];
-  const p = S.planNext({ queue, cooldowns: { makemytrip: T + 15 * 60000 }, nowMs: T });
-  assert.equal(p.next.key, 'late|goibibo');
+test('planNext: a paused lane (after a block) does not use up the look-ahead', () => {
+  const queue = [...q('makemytrip', 15), ...q('goibibo', 15), { key: 'late|housr', site: 'housr' }];
+  const p = S.planNext({ queue, cooldowns: { ota: T + 30 * 60000 }, nowMs: T });
+  assert.equal(p.next.key, 'late|housr');
 });
 
 test('planNext: retries run when due and allowed, queue first on a tie, bigger backlog first', () => {
   const retries = [{ key: 'R|housr', site: 'housr', retryAt: T - 1 }, { key: 'R2|housr', site: 'housr', retryAt: T + 5 * 60000 }];
-  const busy = { makemytrip: { readyAt: T + 60000 } };
+  const busy = { ota: { readyAt: T + 60000 } };
   const r = S.planNext({ queue: [{ key: 'A|makemytrip', site: 'makemytrip' }], retries, pace: busy, nowMs: T });
   assert.equal(r.next.key, 'R|housr'); assert.equal(r.fromQueue, false);
   assert.equal(S.planNext({ queue: [], retries, nowMs: T, retriesAllowed: false }).next, null, 'switched off / outside a window');
@@ -80,8 +124,8 @@ test('planNext: retries run when due and allowed, queue first on a tie, bigger b
   assert.equal(future.readyAt, T + 5 * 60000);
   const tie = S.planNext({ queue: [{ key: 'Q|housr', site: 'housr' }], retries: [retries[0]], nowMs: T });
   assert.equal(tie.next.key, 'Q|housr', 'run order first');
-  const backlog = S.planNext({ queue: [{ key: 'g|goibibo', site: 'goibibo' }, ...q('makemytrip', 3)], nowMs: T });
-  assert.equal(backlog.next.key, 'makemytrip0|makemytrip', 'the longest lane goes first');
+  const backlog = S.planNext({ queue: [{ key: 'h|housr', site: 'housr' }, { key: 'g|goibibo', site: 'goibibo' }, ...q('makemytrip', 3)], nowMs: T });
+  assert.equal(backlog.next.key, 'g|goibibo', 'the longest lane goes first, in queue order');
 });
 
 /** Run a whole queue through planNext on a fake clock, like background.js does. */
@@ -94,8 +138,8 @@ function simulate(queue, { workMs = 10000, policy = A.policyAt(T), blockAt = () 
     const start = now;
     now += workMs;
     const blocked = !!blockAt(p.next, start);
-    if (blocked) cooldowns = { ...cooldowns, [p.next.site]: now + A.SITE_COOLDOWN_MINUTES * 60000 };
-    pace = S.afterPage(pace, p.next.site, now, { blocked, policy });
+    pace = S.afterPage(pace, p.next.site, now, { blocked, policy, startMs: start });
+    if (blocked) cooldowns = { ...cooldowns, [S.laneOf(p.next.site)]: now + S.cooldownMinutes(S.blocksOf(pace, p.next.site)) * 60000 };
     starts.push({ key: p.next.key, site: p.next.site, at: start, end: now });
     pending.splice(pending.indexOf(p.next), 1);
   }
@@ -114,8 +158,8 @@ function realisticQueue() {
   return out;
 }
 
-for (const [label, policy, minSpeedup] of [['default', A.policyAt(T), 1.4], ['manual run', RUN, 1.6]]) {
-  test(`whole run (${label} pace): every page once, every site rests its full gap, Housr and its comps close together`, () => {
+for (const [label, policy, closeMin] of [['default', A.policyAt(T), 20], ['manual run', RUN, 18]]) {
+  test(`whole run (${label} pace): every page once, MakeMyTrip/Goibibo pages start a full gap apart, Housr and its comps close together`, () => {
     const queue = realisticQueue();
     const workMs = 10000;
     const { starts, endMs } = simulate(queue, { workMs, policy });
@@ -123,58 +167,45 @@ for (const [label, policy, minSpeedup] of [['default', A.policyAt(T), 1.4], ['ma
     assert.equal(new Set(starts.map((s) => s.key)).size, queue.length, 'no page twice');
     // Pages never overlap (one tab at a time) ...
     for (let i = 1; i < starts.length; i++) assert.ok(starts[i].at >= starts[i - 1].end);
-    // ... and each site rests at least its minimum gap after its own previous page.
-    const lastEnd = {};
-    for (const s of starts) {
-      const min = s.site === 'housr' ? S.HOUSR_GAP_MS[0] : policy.gapMinMs * (S.SITE_GAP_FACTOR[s.site] || 1);
-      if (lastEnd[s.site] != null) assert.ok(s.at - lastEnd[s.site] >= min, `${s.site} rested only ${(s.at - lastEnd[s.site]) / 1000}s`);
-      lastEnd[s.site] = s.end;
-    }
-    // Every comp page is read within 15 min of its Housr property (prices comparable in time).
+    // ... MakeMyTrip and Goibibo pages start at least the policy gap apart, whichever site ...
+    const ota = starts.filter((s) => s.site !== 'housr');
+    for (let i = 1; i < ota.length; i++) assert.ok(ota[i].at - ota[i - 1].at >= policy.gapMinMs, `OTA pages ${(ota[i].at - ota[i - 1].at) / 1000}s apart`);
+    for (const s of ota) assert.ok(ota.filter((x) => x.at >= s.at && x.at < s.at + 10 * 60000).length <= 15, 'at most 15 per 10 min');
+    // ... and Housr rests at least 3 s after its own page.
+    const h = starts.filter((s) => s.site === 'housr');
+    for (let i = 1; i < h.length; i++) assert.ok(h[i].at - h[i - 1].end >= S.HOUSR_GAP_MS[0]);
+    // Every comp page is read within 18 min (20 at the slower default pace) of its Housr property.
     const housrAt = {};
     for (const s of starts) if (s.site === 'housr') housrAt[s.key.split('|')[0].slice(1)] = s.at;
     for (const s of starts) {
       const g = queue.find((x) => x.key === s.key).group;
-      assert.ok(Math.abs(s.at - housrAt[g]) <= 15 * 60000, `${s.key} is ${Math.round(Math.abs(s.at - housrAt[g]) / 60000)} min from its Housr page`);
+      assert.ok(Math.abs(s.at - housrAt[g]) <= closeMin * 60000, `${s.key} is ${Math.round(Math.abs(s.at - housrAt[g]) / 60000)} min from its Housr page`);
     }
-    // Old loop: one global gap after every page, then the page itself (+ fixed 4 s settle + ~2.5 s save).
-    const oldMs = queue.length * ((policy.gapMinMs + policy.gapMaxMs) / 2 + workMs + 4000 + 2500);
-    assert.ok(oldMs / endMs >= minSpeedup, `speed-up ${(oldMs / endMs).toFixed(2)}x (old ${Math.round(oldMs / 60000)} min, new ${Math.round(endMs / 60000)} min)`);
+    // The run lasts as long as the MakeMyTrip/Goibibo lane: Housr pages fit in its rests.
+    const lane = ota.length * (policy.gapMinMs + policy.gapMaxMs) / 2;
+    assert.ok(endMs <= lane * 1.1, `run ${Math.round(endMs / 60000)} min, lane ${Math.round(lane / 60000)} min`);
     const est = S.estimateMs(queue, policy, workMs);
-    assert.ok(Math.abs(est - endMs) <= 0.15 * endMs, `estimate ${Math.round(est / 60000)} min vs simulated ${Math.round(endMs / 60000)} min`);
+    assert.ok(Math.abs(est - endMs) <= 0.25 * endMs, `estimate ${Math.round(est / 60000)} min vs simulated ${Math.round(endMs / 60000)} min`);
   });
 }
 
-test('whole run with MakeMyTrip blocking twice: it pauses 15 min and slows down, the other sites carry on', () => {
+test('whole run with MakeMyTrip blocking twice: MakeMyTrip AND Goibibo pause 30 then 45 min, slow down, then recover', () => {
   const queue = realisticQueue();
-  const policy = A.policyAt(T);
+  const policy = RUN;
   const blockKeys = new Set(['C0.1|makemytrip', 'C0.2|makemytrip']);
   const { starts } = simulate(queue, { policy, blockAt: (it) => blockKeys.has(it.key) });
-  assert.equal(starts.length, queue.length, 'every page still gets its turn (the run retries blocked ones later)');
-  const mmt = starts.filter((s) => s.site === 'makemytrip');
-  const i1 = mmt.findIndex((s) => s.key === 'C0.1|makemytrip');
-  const i2 = mmt.findIndex((s) => s.key === 'C0.2|makemytrip');
-  assert.ok(mmt[i1 + 1].at - mmt[i1].end >= 15 * 60000, 'paused after the first block');
-  assert.ok(mmt[i2 + 1].at - mmt[i2].end >= 15 * 60000, 'paused after the second block');
-  for (let i = i2 + 1; i < mmt.length - 1; i++) {
-    assert.ok(mmt[i + 1].at - mmt[i].end >= policy.gapMinMs * 4, 'x4 gap for the rest of the run');
-  }
-  const pause = [mmt[i1].end, mmt[i1].end + 15 * 60000];
-  assert.ok(starts.filter((s) => s.site !== 'makemytrip' && s.at > pause[0] && s.at < pause[1]).length >= 10, 'Goibibo/Housr kept going during the pause');
+  assert.equal(starts.length, queue.length, 'every page still gets its turn');
+  const ota = starts.filter((s) => s.site !== 'housr');
+  const i1 = ota.findIndex((s) => s.key === 'C0.1|makemytrip');
+  const i2 = ota.findIndex((s) => s.key === 'C0.2|makemytrip');
+  assert.ok(ota[i1 + 1].at - ota[i1].end >= 30 * 60000, 'no MakeMyTrip or Goibibo page for 30 min after the first block');
+  assert.ok(ota[i2 + 1].at - ota[i2].end >= 45 * 60000, '45 min after the second');
+  assert.ok(ota[i2 + 2].at - ota[i2 + 1].at >= policy.gapMinMs * 2.25, 'slower after two blocks');
+  const late = ota.slice(-5);
+  for (let i = 1; i < late.length; i++) assert.ok(late[i].at - late[i - 1].at < policy.gapMaxMs * 1.5, 'back to (nearly) normal pace by the end');
 });
 
-test('Goibibo rests twice the policy gap (its proven-safe rate); MakeMyTrip uses the policy gap', () => {
-  const pm = RUN;
-  for (let i = 0; i < 200; i++) {
-    const g = S.gapMs('goibibo', pm, {});
-    assert.ok(g >= 24000 && g <= 50000, String(g));
-    const m = S.gapMs('makemytrip', pm, {});
-    assert.ok(m >= 12000 && m <= 25000, String(m));
-  }
-  assert.equal(S.gapMs('goibibo', pm, { goibibo: { slowdown: 2 } }, 0), 12000 * 2 * 2, 'factor and slowdown multiply');
-});
-
-test('classifyResult: the 3rd "listing removed" page in a row on a site is a soft block', () => {
+test('classifyResult: the 3rd "listing removed" page in a row on a site is a soft block; a known dead link never is', () => {
   const pm = RUN;
   const dead = { ok: false, reason: 'listing_unavailable' };
   let pace = {};
@@ -186,14 +217,16 @@ test('classifyResult: the 3rd "listing removed" page in a row on a site is a sof
     pace = S.afterPage(pace, 'goibibo', 1000 * i, { blocked, reason: r.reason, policy: pm });
   }
   assert.deepEqual(seen, ['listing_unavailable', 'listing_unavailable', 'soft_block', 'listing_unavailable'], 'streak restarts after the block');
-  assert.equal(pace.goibibo.slowdown, 2);
-  // A good page (or any other result) in between resets the streak; other sites are counted separately.
+  assert.equal(pace.ota.slowdown, 1.5);
+  // A good page (or any other result) in between resets the streak; sites are counted separately.
   let p2 = S.afterPage({}, 'goibibo', 0, { reason: 'listing_unavailable', policy: pm });
   p2 = S.afterPage(p2, 'makemytrip', 0, { reason: 'listing_unavailable', policy: pm });
   p2 = S.afterPage(p2, 'goibibo', 0, { reason: undefined, policy: pm });
   assert.equal(p2.goibibo.deadStreak, 0);
   assert.equal(p2.makemytrip.deadStreak, 1);
   assert.equal(S.classifyResult(p2, 'goibibo', dead).reason, 'listing_unavailable');
+  // A link already found dead earlier in this run (its retry) is a dead link, not a block.
+  assert.equal(S.classifyResult({ goibibo: { deadStreak: 2 } }, 'goibibo', dead, { knownDead: true }).reason, 'listing_unavailable');
   const ok = { ok: true, action: 'saved' };
   assert.equal(S.classifyResult({ goibibo: { deadStreak: 9 } }, 'goibibo', ok), ok, 'other results pass through');
   assert.ok(A.BLOCK_REASONS.includes('soft_block') && !A.NO_RETRY_REASONS.includes('soft_block'));

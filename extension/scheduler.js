@@ -54,23 +54,41 @@
   S.MinHeap = MinHeap;
 
   // ---------------------------------------------------------------------------
-  // Pace: after a page on a site finishes, that site rests for a random gap before its next page.
+  // Pace: after a page finishes, its LANE rests for a random gap before the lane's next page.
   // ---------------------------------------------------------------------------
-  // MakeMyTrip/Goibibo keep the same gap as before this scheduler (the run window's gapMinMs..
-  // gapMaxMs); the difference is that the other sites work during that gap instead of waiting.
-  // Housr's own booking engine needs only a short courtesy gap.
+  // MakeMyTrip and Goibibo belong to the same company and sit behind the same bot protection, so
+  // they share ONE lane: the gap is between any two pages of either site. Live 10-11 Dec 2026, with
+  // a lane per site, the two sites together loaded 23-33 pages in 10 minutes before every fresh
+  // block; while Goibibo sat out its pause, MakeMyTrip kept loading pages and Goibibo was blocked
+  // again on its first or second page back. It recovered only once MakeMyTrip had finished.
+  // The run window's gapMinMs..gapMaxMs (AutoCore.RUN_POLICY) is the time between the STARTS of two
+  // pages of the shared lane, so a run of fast pages is not packed tighter (MIN_REST_MS after the
+  // previous page ended still applies). Housr's gap counts from the end of its page.
+  S.MIN_REST_MS = 2000;
+  S.LANE_OF = { makemytrip: "ota", goibibo: "ota" };
+  // shared = false (a rested "fast" run, AutoCore.FAST_POLICY): every site in its own lane, as in the
+  // morning run of 11 Dec 2026 (all 170 MakeMyTrip/Goibibo pages in 64 min, no block).
+  S.laneOf = (site, shared = true) => (shared && S.LANE_OF[site]) || site;
+  const sharedOf = (policy) => !policy || policy.shared !== false;
+  // Housr's own booking engine (its own lane) needs only a short courtesy gap.
   S.HOUSR_GAP_MS = [3000, 5000];
-  // Some sites need more rest than the window's gap. Goibibo started serving empty pages to the
-  // collector (a soft block) after ~20 min at one page every ~30 s on 10 Dec 2026; at one page per
-  // ~60 s (the effective rate of the loop before this scheduler) it never did. x2 restores that.
-  S.SITE_GAP_FACTOR = { goibibo: 2 };
   // This many "listing removed" pages in a row on one site means the site is blocking us, not
   // that every hotel vanished (a real dead link is rare: 2 of 131 links on 10 Dec 2026).
   S.SOFT_BLOCK_STREAK = 3;
-  // After a block (captcha / bare "200-OK" page) that site's gap is doubled for the rest of the
-  // run (at most x4), on top of the 15-minute pause (AutoCore.SITE_COOLDOWN_MINUTES).
-  S.SLOWDOWN_ON_BLOCK = 2;
-  S.MAX_SLOWDOWN = 4;
+  // After a block the lane's gap grows x1.5 (at most x3) and shrinks back one step after every
+  // RECOVER_AFTER pages in a row without a block (the old x2-per-block, x4 cap never recovered:
+  // on 11 Dec Goibibo crawled at one page per 2-3 min for the rest of the run).
+  S.SLOWDOWN_ON_BLOCK = 1.5;
+  S.MAX_SLOWDOWN = 3;
+  S.RECOVER_AFTER = 10;
+  // A block pauses the whole lane, longer each time: 15 min was too short (11 Dec: the first page
+  // after each 15-min pause was fine, the next one was blocked again). The third block in a run
+  // ends the lane for that run: its remaining pages are skipped (see dropLane), because poking a
+  // site that keeps blocking only makes the block last longer.
+  S.COOLDOWN_MINUTES = [30, 45];
+  S.MAX_BLOCKS_PER_RUN = 3;
+  /** Pause (minutes) after the lane's `blocks`-th block of the run. */
+  S.cooldownMinutes = (blocks) => S.COOLDOWN_MINUTES[Math.min(Math.max(blocks, 1), S.COOLDOWN_MINUTES.length) - 1];
   // Look at most this many queued items ahead of the oldest unfinished one, so a Housr property
   // and its comp set are still read within minutes of each other (prices comparable in time).
   S.LOOKAHEAD = 6;
@@ -79,36 +97,66 @@
 
   const randIn = (min, max, rand) => min + Math.floor((rand == null ? Math.random() : rand) * (max - min + 1));
 
-  /** Rest (ms) for `site` after one of its pages, given the run policy (AutoCore.policyAt) and the site's slowdown. */
+  /** Rest (ms) for the lane of `site` after one of its pages, given the run policy (AutoCore.policyAt) and the lane's slowdown. */
   S.gapMs = (site, policy, pace, rand) => {
     if (site === "housr") return randIn(S.HOUSR_GAP_MS[0], S.HOUSR_GAP_MS[1], rand);
-    const slowdown = (pace && pace[site] && pace[site].slowdown) || 1;
-    const factor = S.SITE_GAP_FACTOR[site] || 1;
+    const lane = pace && pace[S.laneOf(site, sharedOf(policy))];
+    const slowdown = (lane && lane.slowdown) || 1;
+    const factor = (policy && policy.siteFactor && policy.siteFactor[site]) || 1;
     return Math.round(randIn(policy.gapMinMs, policy.gapMaxMs, rand) * factor * slowdown);
   };
 
   /**
    * The page result as the run should treat it: the SOFT_BLOCK_STREAK-th "listing removed" page in
-   * a row on a site becomes a soft_block (the site pauses like after a captcha).
+   * a row on a site becomes a soft_block (the lane pauses like after a captcha). A link that was
+   * already "listing removed" earlier in this run (knownDead) is a dead link, not a block.
    */
-  S.classifyResult = (pace, site, result) => {
-    if (!result || result.reason !== "listing_unavailable") return result;
+  S.classifyResult = (pace, site, result, { knownDead = false } = {}) => {
+    if (!result || result.reason !== "listing_unavailable" || knownDead) return result;
     const streak = ((pace && pace[site] && pace[site].deadStreak) || 0) + 1;
     return streak >= S.SOFT_BLOCK_STREAK ? { ...result, reason: "soft_block" } : result;
   };
 
   /**
-   * Pace state after a page on `site` finished at `endMs` with `reason` (classified): slowed down
-   * if it was blocked, then not loadable again until its gap has passed. Also counts "listing
-   * removed" pages in a row (see classifyResult). Returns a new object (inputs are not changed).
+   * Pace state after a page on `site` (started at `startMs`) finished at `endMs` with `reason` (classified): its lane is
+   * slowed down and counts a block if it was blocked, recovers after RECOVER_AFTER clean pages,
+   * and may not load again until its gap has passed. Also counts "listing removed" pages in a row
+   * per site (see classifyResult). Returns a new object (inputs are not changed).
+   * pace = { [lane]: { readyAt, slowdown, clean, blocks }, [site]: { deadStreak } } (Housr: lane = site).
    */
-  S.afterPage = (pace, site, endMs, { blocked = false, reason, policy, rand } = {}) => {
-    const cur = (pace && pace[site]) || {};
-    const slowdown = blocked ? Math.min(S.MAX_SLOWDOWN, (cur.slowdown || 1) * S.SLOWDOWN_ON_BLOCK) : (cur.slowdown || 1);
-    const deadStreak = reason === "listing_unavailable" ? (cur.deadStreak || 0) + 1 : 0;
-    const next = { ...(pace || {}), [site]: { ...cur, slowdown, deadStreak } };
-    next[site].readyAt = endMs + S.gapMs(site, policy, next, rand);
+  S.afterPage = (pace, site, endMs, { blocked = false, reason, policy, rand, startMs } = {}) => {
+    const shared = sharedOf(policy);
+    const lane = S.laneOf(site, shared);
+    const cur = (pace && pace[lane]) || {};
+    let slowdown = cur.slowdown || 1, clean = cur.clean || 0, blocks = cur.blocks || 0;
+    if (blocked) { slowdown = Math.min(S.MAX_SLOWDOWN, slowdown * S.SLOWDOWN_ON_BLOCK); clean = 0; blocks += 1; }
+    else if (slowdown > 1) {
+      clean += 1;
+      if (clean >= S.RECOVER_AFTER) { slowdown = Math.max(1, slowdown / S.SLOWDOWN_ON_BLOCK); clean = 0; }
+    } else clean = 0;
+    const next = { ...(pace || {}) };
+    next[lane] = { ...cur, slowdown, clean, blocks };
+    const siteCur = next[site] || {};
+    next[site] = { ...siteCur, deadStreak: reason === "listing_unavailable" ? (siteCur.deadStreak || 0) + 1 : 0 };
+    const from = site === "housr" || startMs == null || !shared ? endMs : startMs;
+    next[lane] = { ...next[lane], readyAt: Math.max(endMs + S.MIN_REST_MS, from + S.gapMs(site, policy, next, rand)) };
     return next;
+  };
+
+  /** Blocks the lane of `site` has had in this run. */
+  S.blocksOf = (pace, site) => ((pace && pace[S.laneOf(site)] && pace[S.laneOf(site)].blocks) || 0);
+
+  /**
+   * Give up on a lane for the rest of the run (after MAX_BLOCKS_PER_RUN blocks): its queued pages
+   * and retries become failures with `reason`. Returns { queue, items } (new objects).
+   */
+  S.dropLane = (queue, items, lane, reason) => {
+    const inLane = (site) => S.laneOf(site) === lane;
+    const nextItems = { ...(items || {}) };
+    for (const [k, v] of Object.entries(nextItems)) {
+      if (v && inLane(v.site) && (v.status === "pending" || v.status === "retry")) nextItems[k] = { ...v, status: "failed", reason, retryAt: null };
+    }
+    return { queue: (queue || []).filter((it) => !inLane(it.site)), items: nextItems };
   };
 
   // ---------------------------------------------------------------------------
@@ -137,11 +185,16 @@
    * @returns {{ next: object|null, fromQueue?: boolean, readyAt?: number }}
    *          next = item to load now; otherwise readyAt = when something becomes loadable (or undefined).
    */
-  S.planNext = ({ queue = [], retries = [], pace = {}, cooldowns = {}, nowMs, retriesAllowed = true }) => {
-    const siteFree = (site) => Math.max((pace[site] && pace[site].readyAt) || 0, (cooldowns && cooldowns[site]) || 0);
+  S.planNext = ({ queue = [], retries = [], pace = {}, cooldowns = {}, nowMs, retriesAllowed = true, shared = true }) => {
+    // A lane is paused by cooldowns[lane] (cooldowns[site] is still honoured: state saved before lanes).
+    const laneOf = (site) => S.laneOf(site, shared);
+    // A pause is always kept for MakeMyTrip + Goibibo together (their shared lane), whatever the mode.
+    const pausedUntil = (site) => Math.max((cooldowns && cooldowns[S.laneOf(site)]) || 0, (cooldowns && cooldowns[site]) || 0);
+    const siteFree = (site) => Math.max((pace[laneOf(site)] && pace[laneOf(site)].readyAt) || 0, pausedUntil(site));
 
+    // Backlog per lane: MakeMyTrip and Goibibo then simply follow the queue order.
     const backlog = {};
-    for (const it of queue) backlog[it.site] = (backlog[it.site] || 0) + 1;
+    for (const it of queue) backlog[laneOf(it.site)] = (backlog[laneOf(it.site)] || 0) + 1;
 
     const heap = new MinHeap(compareCandidates);
     const seenSite = new Set();
@@ -149,17 +202,17 @@
     let looked = 0;
     for (let i = 0; i < queue.length && looked < S.LOOKAHEAD; i++) {
       const it = queue[i];
-      const paused = !!(cooldowns && cooldowns[it.site] > nowMs);
+      const paused = pausedUntil(it.site) > nowMs;
       if (!paused) looked++;
       if (seenSite.has(it.site)) continue;          // only the oldest queued item of each site
       seenSite.add(it.site);
-      heap.push({ item: it, fromQueue: true, readyAt: siteFree(it.site), backlog: backlog[it.site], order: i });
+      heap.push({ item: it, fromQueue: true, readyAt: siteFree(it.site), backlog: backlog[laneOf(it.site)], order: i });
     }
     if (retriesAllowed) {
       const firstRetry = {};
       for (const r of retries) if (!firstRetry[r.site] || r.retryAt < firstRetry[r.site].retryAt) firstRetry[r.site] = r;
       Object.values(firstRetry).forEach((r, n) => {
-        heap.push({ item: r, fromQueue: false, readyAt: Math.max(siteFree(r.site), r.retryAt || 0), backlog: backlog[r.site] || 0, order: queue.length + n });
+        heap.push({ item: r, fromQueue: false, readyAt: Math.max(siteFree(r.site), r.retryAt || 0), backlog: backlog[laneOf(r.site)] || 0, order: queue.length + n });
       });
     }
 
@@ -170,16 +223,22 @@
   };
 
   /**
-   * Estimated run length (ms) when nothing fails: the busiest site's lane (pages x (work + gap)),
-   * or the total work if the lanes cannot overlap enough. workMs = time to load and read one page.
+   * Estimated run length (ms) when nothing fails: the busiest lane (pages x (work + gap)), or the
+   * total work if the lanes cannot overlap enough. workMs = time to load and read one page.
    */
   S.estimateMs = (items, policy, workMs) => {
     const per = {};
-    for (const it of items || []) per[it.site] = (per[it.site] || 0) + 1;
+    const shared = sharedOf(policy);
+    for (const it of items || []) per[S.laneOf(it.site, shared)] = (per[S.laneOf(it.site, shared)] || 0) + 1;
     let lane = 0, total = 0;
-    for (const [site, n] of Object.entries(per)) {
-      const gap = site === "housr" ? (S.HOUSR_GAP_MS[0] + S.HOUSR_GAP_MS[1]) / 2 : ((policy.gapMinMs + policy.gapMaxMs) / 2) * (S.SITE_GAP_FACTOR[site] || 1);
-      lane = Math.max(lane, n * (workMs + gap));
+    for (const [name, n] of Object.entries(per)) {
+      // Housr rests after its page. Shared lane: pages START a gap apart (a slow page: work + MIN_REST_MS).
+      // Own lanes (fast run): each site rests its gap (x its factor) after its page.
+      const avg = (policy.gapMinMs + policy.gapMaxMs) / 2;
+      const per = name === "housr" ? workMs + (S.HOUSR_GAP_MS[0] + S.HOUSR_GAP_MS[1]) / 2
+        : shared ? Math.max(avg, workMs + S.MIN_REST_MS)
+        : workMs + avg * ((policy.siteFactor && policy.siteFactor[name]) || 1);
+      lane = Math.max(lane, n * per);
       total += n * workMs;
     }
     return Math.max(lane, total);

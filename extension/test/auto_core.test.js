@@ -138,7 +138,8 @@ test("sold out page is saved as sold_out YES without a price (popup behaviour)",
 
 test("a captcha page never yields a payload even if it contains a price-like string", () => {
   const cap = A.buildCapture({ token: "T", item: ITEM, dates: DATES, frame: { title: "Verify", text: "Are you a robot? " + MMT_REVIEW }, Parse });
-  assert.deepEqual(cap, { ok: false, reason: "captcha" });
+  assert.equal(cap.ok, false); assert.equal(cap.reason, "captcha");
+  assert.match(cap.evidence, /title "Verify"/, "the error log says what the block page showed");
 });
 
 test("mismatching breakup is flagged like the popup does", () => {
@@ -249,7 +250,7 @@ test("processItem: timeout, captcha and no-price never post", async () => {
   const fetch = mockFetch(() => okRes({ ok: true }));
   const base = { Parse, dates: DATES, token: "T", postUrl: MOCK_POST_URL, fetch };
   assert.deepEqual(await A.processItem(ITEM, { ...base, openAndExtract: async () => { throw Object.assign(new Error("t"), { reason: "timeout" }); } }), { ok: false, reason: "timeout" });
-  assert.deepEqual(await A.processItem(ITEM, { ...base, openAndExtract: async (url) => ({ title: "Captcha", text: "captcha" + FILLER, url }) }), { ok: false, reason: "captcha" });
+  assert.deepEqual(await A.processItem(ITEM, { ...base, openAndExtract: async (url) => ({ title: "Captcha", text: "captcha" + FILLER, url }) }).then(({ ok, reason }) => ({ ok, reason })), { ok: false, reason: "captcha" });
   assert.deepEqual(await A.processItem(ITEM, { ...base, openAndExtract: async (url) => ({ title: "Hotel", text: "nice" + FILLER, url }) }), { ok: false, reason: "no_price" });
   assert.deepEqual(await A.processItem({ ...ITEM, url: "garbage" }, { ...base, openAndExtract: async () => ({}) }), { ok: false, reason: "bad_url" });
   assert.equal(fetch.calls.length, 0);
@@ -289,14 +290,14 @@ test("fetchProperties calls ?action=properties&token=... and returns data", asyn
     }
   });
 
-  test('run window: starts at Run now, lasts 3 h, at any hour of the day', () => {
+  test('run window: starts at Run now, lasts 4 h, at any hour of the day', () => {
     for (const [h, m, day] of [[18, 0, 8], [2, 0, 9], [10, 0, 8], [23, 30, 8]]) {
       const start = ist(h, m, day);
       const w = A.makeRunWindow(start);
-      assert.deepEqual(w, { startMs: start, endMs: start + 180 * 60000, slot: `manual#${start}`, label: 'Manual run' });
+      assert.deepEqual(w, { startMs: start, endMs: start + 240 * 60000, slot: `manual#${start}`, label: 'Manual run' });
       assert.equal(A.windowAt(start, w), w);
-      assert.equal(A.windowAt(start + 180 * 60000 - 1, w), w);
-      assert.equal(A.windowAt(start + 180 * 60000, w), null, 'closed after 3 h');
+      assert.equal(A.windowAt(start + 240 * 60000 - 1, w), w);
+      assert.equal(A.windowAt(start + 240 * 60000, w), null, 'closed after 4 h');
       assert.equal(A.windowAt(start - 1, w), null);
     }
     assert.equal(A.windowAt(ist(13, 0), null), null, 'no run: no window, whatever the time');
@@ -307,8 +308,10 @@ test("fetchProperties calls ?action=properties&token=... and returns data", asyn
   test('policyAt: priority policy during a manual run, defaults outside it', () => {
     const w = A.makeRunWindow(ist(18, 0));
     const p = A.policyAt(ist(18, 5), w);
-    assert.deepEqual({ ...p }, { retryDelayMinutes: 10, maxRetries: 6, gapMinMs: 12000, gapMaxMs: 25000 });
-    const off = A.policyAt(ist(21, 0), w);
+    assert.deepEqual({ ...p }, { retryDelayMinutes: 10, maxRetries: 6, gapMinMs: 40000, gapMaxMs: 60000, shared: true }, 'safe pace by default');
+    const fast = A.policyAt(ist(18, 5), w, 'fast');
+    assert.deepEqual([fast.gapMinMs, fast.gapMaxMs, fast.shared, fast.siteFactor.goibibo], [12000, 25000, false, 2], 'the morning pace when rested');
+    const off = A.policyAt(ist(22, 0), w);
     assert.deepEqual([off.retryDelayMinutes, off.maxRetries, off.gapMinMs, off.gapMaxMs], [A.RETRY_DELAY_MINUTES, A.MAX_RETRIES, A.GAP_MIN_MS, A.GAP_MAX_MS], 'window closed');
     assert.deepEqual(A.policyAt(ist(13, 5)), A.policyAt(ist(13, 5), null), 'the clock alone gives no priority policy');
     assert.equal(A.policyAt(ist(13, 5)).maxRetries, A.MAX_RETRIES);
@@ -328,15 +331,15 @@ test("fetchProperties calls ?action=properties&token=... and returns data", asyn
     assert.equal(rec.status, 'failed', 'gives up after 6 retries');
   });
 
-  test('retries never run past the run window end (start + 3 h)', () => {
+  test('retries never run past the run window end (start + 4 h)', () => {
     const w = A.makeRunWindow(ist(18, 0));
-    const t = ist(20, 55);
+    const t = ist(21, 55);
     const rec = A.limitRetryToWindow(A.recordResult({ attempts: 0 }, { ok: false, reason: 'no_price', nowMs: t, policy: A.policyAt(t, w) }), t, w);
     assert.equal(rec.status, 'failed');
     assert.match(rec.reason, /window closed/);
-    const t2 = ist(20, 45);
+    const t2 = ist(21, 45);
     const ok = A.limitRetryToWindow(A.recordResult({ attempts: 0 }, { ok: false, reason: 'timeout', nowMs: t2, policy: A.policyAt(t2, w) }), t2, w);
-    assert.equal(ok.status, 'retry', 'a retry at 20:55 is still inside the 18:00-21:00 window');
+    assert.equal(ok.status, 'retry', 'a retry at 21:55 is still inside the 18:00-22:00 window');
     const none = A.limitRetryToWindow(A.recordResult({ attempts: 0 }, { ok: false, reason: 'timeout', nowMs: t2, policy: A.policyAt(t2) }), t2, null);
     assert.equal(none.status, 'failed', 'no run window: no retries');
   });
@@ -344,19 +347,19 @@ test("fetchProperties calls ?action=properties&token=... and returns data", asyn
   test('expireRetries / closeExpiredRun: retries end with the window; the queue of an interrupted run is dropped', () => {
     const w = A.makeRunWindow(ist(18, 0));
     const items = {
-      a: { status: 'retry', retryAt: ist(20, 50), at: ist(20, 40), reason: 'captcha' },
+      a: { status: 'retry', retryAt: ist(21, 50), at: ist(21, 40), reason: 'captcha' },
       b: { status: 'ok' },
       q: { status: 'pending', reason: '' }
     };
     assert.equal(A.expireRetries(items, ist(20, 0), w), items, 'inside the window: unchanged');
-    const out = A.expireRetries(items, ist(21, 0), w);
+    const out = A.expireRetries(items, ist(22, 0), w);
     assert.equal(out.a.status, 'failed'); assert.equal(out.a.reason, 'captcha (window closed)');
     assert.equal(out.b, items.b);
     const state = { queue: [{ key: 'q' }], items, runWindow: w };
     const open = A.closeExpiredRun(state, ist(19, 0));
     assert.equal(open.queue, state.queue); assert.equal(open.items, items);
-    assert.equal(A.closeExpiredRun(state, ist(21, 0)).queue, state.queue, 'a run that loaded a page 20 min ago keeps its queue');
-    const closed = A.closeExpiredRun(state, ist(21, 10));
+    assert.equal(A.closeExpiredRun(state, ist(22, 0)).queue, state.queue, 'a run that loaded a page 20 min ago keeps its queue');
+    const closed = A.closeExpiredRun(state, ist(22, 10));
     assert.deepEqual(closed.queue, [], 'no page for 30 min after the window: interrupted run, dropped');
     assert.equal(closed.items.q.status, 'failed'); assert.equal(closed.items.q.reason, 'window_closed');
     assert.equal(closed.items.a.status, 'failed');
@@ -384,7 +387,7 @@ test("fetchProperties calls ?action=properties&token=... and returns data", asyn
   const Parse = require('../parse.js');
 
   test('letsbook.me booking page: cheapest room total incl. taxes', () => {
-    const text = 'Accommodation Only\n₹1,100.00\nTotal for 1 Room\n•\n1 Night\n+ ₹55.00 Taxes & fees\nTotal for stay\n₹1,155.00\nincl. taxes\nWith Breakfast\n₹1,200.00\nTotal for 1 Night\n+ ₹60.00 Taxes & fees\nTotal for stay ₹1,260.00 incl.';
+    const text = 'Accommodation Only\n₹1,100.00\nTotal for 1 Room\n•\n1 Night\n+ ₹55.00 Taxes & fees\nTotal for stay\n₹1,155.00\nincl. taxes\nSelect Room\nWith Breakfast\n₹1,200.00\nTotal for 1 Night\n+ ₹60.00 Taxes & fees\nTotal for stay ₹1,260.00 incl.\nSelect Room';
     const d = Parse.extract(text, 'housr');
     assert.equal(d.final, 1155); assert.equal(d.taxes, 55); assert.equal(d.listed, 1100);
   });
@@ -484,3 +487,23 @@ test("fetchProperties calls ?action=properties&token=... and returns data", asyn
     assert.equal(d.final, 2240);
   });
 }
+
+test('filterScope: our properties, competitors, or both; unknown scope = everything', () => {
+  const list = [{ key: 'a|housr', site: 'housr' }, { key: 'c|goibibo', site: 'goibibo', kind: 'comp' }, { key: 'a|makemytrip', site: 'makemytrip' }];
+  assert.deepEqual(A.filterScope(list, 'own').map((i) => i.key), ['a|housr', 'a|makemytrip']);
+  assert.deepEqual(A.filterScope(list, 'comps').map((i) => i.key), ['c|goibibo']);
+  assert.equal(A.filterScope(list, 'all'), list);
+  assert.equal(A.filterScope(list, undefined), list);
+  assert.equal(A.normalizeScope('nonsense'), 'all');
+});
+
+test('rested sites: fast pace only 3 h after the last MakeMyTrip/Goibibo page', () => {
+  const t = Date.UTC(2026, 11, 11, 8, 0);
+  assert.equal(A.runModeAt(null, t), 'fast', 'never loaded');
+  assert.equal(A.runModeAt(t - 3 * 3600000, t), 'fast');
+  assert.equal(A.runModeAt(t - 2 * 3600000, t), 'safe', 'second run 2 h later (blocked live on 11 Dec)');
+  assert.equal(A.restedAt(t), t + 3 * 3600000);
+  // The last page is taken from the stored time or from the previous run's pages (state of older versions).
+  assert.equal(A.lastOtaPage({ lastOtaPageAt: 5, items: { a: { site: 'goibibo', at: 9 }, b: { site: 'housr', at: 99 } } }), 9);
+  assert.equal(A.lastOtaPage({ items: { b: { site: 'housr', at: 99 } } }), null);
+});
