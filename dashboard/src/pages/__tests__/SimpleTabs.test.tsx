@@ -46,9 +46,15 @@ const COMP_PRICES = [
   { captured_at: at(NIGHT, '10:14:00'), checkin: NIGHT, comp_id: 'G-b', comp_set_id: 'GGN-5', competitor: 'Gill Comfort Inn', site: 'goibibo', sold_out: 'YES' }
 ];
 
-function renderPage(page: React.ReactNode) {
+// The availability tab for TODAY (8 Dec 2026), as the backend sends it: Medanta 0 rooms left, Wakad 5.
+let ROOMS: string[][] | null = [];
+const ROOMS_TODAY = [['Property', 'City', 'Total', 'Rates', '12-8'], ['Housr 38 Medanta', 'Gurugram', '0', '1450', '0'], ['Housr Wakad', 'Pune', '5', '1850', '5']];
+
+function renderPage(page: React.ReactNode, rooms: string[][] | null = ROOMS_TODAY) {
   freezeDate();
+  ROOMS = rooms;
   mockApi({
+    'GET /api/room-availability': () => (ROOMS ? { status: 200, body: ROOMS } : { status: 502, body: { error: 'Upstream unavailable' } }),
     'GET /api/pricing': PRICING,
     'GET /api/properties': PROPERTIES,
     'GET /api/comp-sets': COMP_SETS,
@@ -134,6 +140,54 @@ describe('Competitors tab', () => {
     expect(rows[1]).toHaveTextContent('₹1,680Cheapest');
     expect(rows[2]).toHaveTextContent('Sold out');
     expect(within(card).queryByText('Closed Hotel')).not.toBeInTheDocument();
+  });
+
+  it('shows how many of our rooms are still available that night, with Sold out at 0', async () => {
+    renderPage(<SimpleCompetitors />);
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    const rooms = await within(card).findByRole('group', { name: /our rooms on/i });
+    expect(rooms).toHaveTextContent(/Rooms available on .*: 0/);
+    expect(within(rooms).getByText('Sold out')).toBeInTheDocument();
+    // Only the available rooms: no sold rooms, revenue or average price.
+    expect(rooms).not.toHaveTextContent(/sold\s*\d|revenue|average|₹/i);
+    // The prices table is unchanged.
+    await waitFor(() => expect(within(card).getAllByRole('row')).toHaveLength(4));
+  });
+
+  it('rooms left is not sold out', async () => {
+    renderPage(<SimpleCompetitors />, [ROOMS_TODAY[0], ['Housr 38 Medanta', 'Gurugram', '9', '1450', '9']]);
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    const rooms = await within(card).findByRole('group', { name: /our rooms on/i });
+    expect(rooms).toHaveTextContent(/Rooms available on .*: 9/);
+    expect(within(rooms).queryByText('Sold out')).not.toBeInTheDocument();
+  });
+
+  it('a night the sheet does not have says so, and never shows a made-up 0', async () => {
+    sessionStorage.setItem('housr-stay-selection', JSON.stringify({ mode: 'night', night: addDays(TODAY, 5) }));
+    renderPage(<SimpleCompetitors />);
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    expect(await within(card).findByText(/not in the availability sheet/i)).toBeInTheDocument();
+    expect(within(card).queryByRole('group', { name: /our rooms on/i })).not.toBeInTheDocument();
+    sessionStorage.clear();
+  });
+
+  it('a change in the sheet shows when the page re-checks (here: coming back to the tab)', async () => {
+    renderPage(<SimpleCompetitors />);
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    const band = () => within(card).getByRole('group', { name: /our rooms on/i });
+    await waitFor(() => expect(within(band()).getByText('Sold out')).toBeInTheDocument());
+    ROOMS = [ROOMS_TODAY[0], ['Housr 38 Medanta', 'Gurugram', '3', '1450', '3']];
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(band()).toHaveTextContent(/: 3/));
+    expect(within(band()).queryByText('Sold out')).not.toBeInTheDocument();
+  });
+
+  it('room availability failing leaves the prices untouched', async () => {
+    renderPage(<SimpleCompetitors />, null);
+    const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
+    expect(await screen.findByText(/rooms available could not be loaded/i)).toBeInTheDocument();
+    expect(within(card).queryByRole('group', { name: /our rooms on/i })).not.toBeInTheDocument();
+    await waitFor(() => expect(within(card).getAllByRole('row')).toHaveLength(4));
   });
 
   it('a hotel opens its details; our own row opens the price details', async () => {

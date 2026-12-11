@@ -438,6 +438,18 @@ export function createApp(config, {
     }
   });
 
+  // Our rooms still empty per property per night (the bookings sheet's availability tab only),
+  // as the sheet shows them: rows of text cells. Signed-in users only, like every /api route.
+  app.get('/api/room-availability', async (req, res, next) => {
+    try {
+      const data = await cachedRead('roomAvailability', {}, res);
+      const rows = Array.isArray(data) ? data.filter(Array.isArray).map(r => r.map(c => (c == null ? '' : String(c)))) : [];
+      res.json(rows);
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.get('/api/comp-pricing', withValidation(validateCompPricingQuery, 'query'), async (req, res, next) => {
     try {
       const data = await cachedRead('compPricing', req.validated, res);

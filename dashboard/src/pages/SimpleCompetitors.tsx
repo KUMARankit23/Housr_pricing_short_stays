@@ -10,6 +10,9 @@ import { cellOf, cheapestOf, latestCompRows, latestPropertyRows, type PriceCell 
 import { byPortfolioOrder } from '../lib/portfolio';
 import type { Competitor } from '../lib/compAnalytics';
 import { cellText } from './SimplePrices';
+import { useRoomAvailability } from '../hooks/useRoomAvailability';
+import { roomsAvailable } from '../lib/roomAvailability';
+import { RoomsBand } from '../components/compsets/HousrBookings';
 
 const SITES = [
   { id: 'makemytrip', label: 'MakeMyTrip' },
@@ -22,6 +25,8 @@ type Opened = { kind: 'us'; property: string } | { kind: 'hotel'; competitor: Co
 /**
  * Tab 2: for each Housr property, our price and the nearby hotels' prices on MakeMyTrip and
  * Goibibo for the same night. Green = cheapest in that column. Click a hotel for more.
+ * It also shows how many of our rooms are still available that night (bookings sheet,
+ * availability tab only), with a "Sold out" tag when none is left.
  */
 export const SimpleCompetitors: React.FC = () => {
   const { competitors, rules, prices, loading, error, reload } = useCompSets();
@@ -29,6 +34,8 @@ export const SimpleCompetitors: React.FC = () => {
   const { data: properties } = useProperties();
   const stay = useStayDate();
   const [open, setOpen] = useState<Opened | null>(null);
+  const rooms = useRoomAvailability();
+  const showRooms = !rooms.loading && !rooms.error;
 
   const cards = useMemo(() => {
     const comp = latestCompRows(prices, stay.night);
@@ -56,7 +63,7 @@ export const SimpleCompetitors: React.FC = () => {
   return (
     <div className="simple-page">
       <StayDateBar records={dated} loading={loading} nightOnly />
-      <p className="simple-note">Price for 1 night, with taxes, on the same website. Our property is on top. Green = cheapest in that column. Click a hotel to see more.</p>
+      <p className="simple-note">Price for 1 night, with taxes, on the same website. Our property is on top. Green = cheapest in that column. Click a hotel to see more. Rooms available come from the availability sheet{rooms.checkedAt ? `, checked ${rooms.checkedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}` : ''}.</p>
 
       {error && (
         <div className="simple-alert" role="alert">
@@ -65,6 +72,8 @@ export const SimpleCompetitors: React.FC = () => {
       )}
       {loading && !cards.length && <p className="simple-note" aria-busy="true">Loading competitor prices…</p>}
 
+      {rooms.error && <p className="simple-note">Rooms available could not be loaded. Prices below are not affected.</p>}
+
       <div className="simple-cards">
         {cards.map(card => (
           <section key={card.property} className="simple-card" aria-label={`${card.property} and nearby hotels`}>
@@ -72,6 +81,7 @@ export const SimpleCompetitors: React.FC = () => {
               <PropertyPhoto name={card.property} variant="avatar" className="h-10 w-10 rounded-xl" />
               {card.property}
             </h2>
+            {showRooms && <RoomsBand available={roomsAvailable(rooms.data, card.property, stay.night)} night={stay.night} />}
             <table className="simple-table simple-table-compact simple-table-clickable">
               <thead>
                 <tr>

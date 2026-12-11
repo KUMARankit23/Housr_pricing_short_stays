@@ -389,3 +389,11 @@ article > .card-cover { margin:-20px -20px 16px; }
 .card, .lift { border-radius:20px; }
 aside[aria-label="Primary navigation"] { background:linear-gradient(180deg, var(--bg-surface-1) 0%, color-mix(in srgb, var(--bg-surface-1) 92%, var(--brand-blush)) 100%); }
 .app-topbar h1 { letter-spacing:-.015em; }
+
+/* Competitors tab: our rooms still available for the night (bookings sheet, availability tab). */
+.rooms-band { margin:12px 16px 4px; padding:10px 14px; border-radius:var(--radius-md); border:1px solid var(--border-default); background:var(--bg-canvas); }
+.rooms-band[data-soldout] { border-color:var(--danger-border); background:var(--danger-bg); }
+.rooms-band-empty { font-size:var(--text-sm); color:var(--text-muted); border-style:dashed; }
+.rooms-band-title { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:var(--text-sm); font-weight:var(--weight-bold); color:var(--text-secondary); }
+.rooms-band-count { font-size:var(--text-lg); font-weight:var(--weight-extrabold); color:var(--text-primary); font-variant-numeric:tabular-nums; }
+.rooms-soldout { padding:2px 10px; border-radius:var(--radius-full); background:var(--danger-fg); color:#fff; font-size:12px; font-weight:var(--weight-bold); }

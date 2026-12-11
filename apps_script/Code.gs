@@ -239,7 +239,10 @@ function doGet(e) {
 
       case "compPricing":
         return sendJson(getCompPricing(ss, e.parameter));
-      
+
+      case "roomAvailability":
+        return sendJson(getRoomAvailability());
+
       default:
         return sendError("Unknown action: " + action, 400);
     }
@@ -1321,6 +1324,24 @@ function markCaptureSeen_(id) {
   const key = captureKey_(id);
   if (!key || typeof CacheService === "undefined") return;
   try { CacheService.getScriptCache().put(key, "1", 21600); } catch (e) { /* a cache failure must never lose a save */ }
+}
+
+/**
+ * Our rooms still empty per property per night: the "Daily Availability SS Rooms" tab of the
+ * short-stay bookings sheet (a separate, private spreadsheet). Only this tab is read; the
+ * bookings, revenue and average-price tabs are never touched. The spreadsheet id lives in the
+ * script property SS_BOOKINGS_SHEET_ID (never in code). Rows come back as shown in the sheet.
+ */
+const ROOM_AVAILABILITY_TAB = "Daily Availability SS Rooms";
+const ROOM_AVAILABILITY_GID = 624527905;
+function getRoomAvailability() {
+  const id = PropertiesService.getScriptProperties().getProperty("SS_BOOKINGS_SHEET_ID");
+  if (!id) return { ok: false, error: "Room availability is not set up (SS_BOOKINGS_SHEET_ID)" };
+  const book = SpreadsheetApp.openById(id);
+  const sh = book.getSheetByName(ROOM_AVAILABILITY_TAB)
+    || book.getSheets().filter(function (s) { return s.getSheetId() === ROOM_AVAILABILITY_GID; })[0];
+  if (!sh) return { ok: false, error: "Room availability tab not found" };
+  return { ok: true, data: sh.getDataRange().getDisplayValues() };
 }
 
 /** Competitor captures, newest kept when the limit is hit, returned oldest first (like getPricingRecords). */
