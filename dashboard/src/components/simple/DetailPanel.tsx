@@ -5,6 +5,8 @@ import { PropertyPhoto } from '../brand/PropertyPhoto';
 interface DetailPanelProps {
   title: string;
   subtitle?: string;
+  /** Shown under the subtitle (the latest stars). */
+  extra?: ReactNode;
   /** Show this property's photo at the top. */
   photoOf?: string;
   onClose: () => void;
@@ -15,7 +17,7 @@ interface DetailPanelProps {
  * A panel that slides in from the right with more about one property or hotel.
  * Esc or the ✕ closes it; focus stays inside while it is open and goes back to the clicked row after.
  */
-export const DetailPanel: React.FC<DetailPanelProps> = ({ title, subtitle, photoOf, onClose, children }) => {
+export const DetailPanel: React.FC<DetailPanelProps> = ({ title, subtitle, extra, photoOf, onClose, children }) => {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -48,6 +50,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({ title, subtitle, photo
           <div className="min-w-0 flex-1">
             <h2 id={titleId} className="detail-title">{title}</h2>
             {subtitle && <p className="detail-subtitle">{subtitle}</p>}
+            {extra}
           </div>
           <button ref={closeRef} type="button" className="night-picker-btn" onClick={onClose} aria-label="Close">
             <X aria-hidden="true" size={20} />

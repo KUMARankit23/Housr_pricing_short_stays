@@ -7,6 +7,9 @@
 import { useMemo } from 'react';
 import { Star } from 'lucide-react';
 import { DetailPanel, DetailSection, OpenLinks } from './DetailPanel';
+import { SiteRatings } from './SiteRatings';
+import { useHousrRatings } from '../../hooks/useRatings';
+import { compRatingIndex } from '../../lib/ratings';
 import { useStayDate } from '../../hooks/stayDateContext';
 import type { PricingRecord } from '../../types/pricing';
 import type { CompPrice, Competitor } from '../../lib/compAnalytics';
@@ -112,9 +115,10 @@ export const PropertyPriceDetail: React.FC<{
   const mine = useMemo(() => records.filter(r => r.property.trim().toLowerCase() === key), [records, key]);
   const tonight = latestPropertyRows(mine, stay.night);
   const toRow = (r?: PricingRecord): BreakdownRow | undefined => r && { ...r, soldOut: r.soldOut };
+  const starsOf = useHousrRatings();
 
   return (
-    <DetailPanel title={name} subtitle={`${city} · ${formatStayNight(stay.night)}`} photoOf={name} onClose={onClose}>
+    <DetailPanel title={name} subtitle={`${city} · ${formatStayNight(stay.night)}`} extra={<SiteRatings ratings={starsOf(name)} />} photoOf={name} onClose={onClose}>
       <DetailSection title="How the price is made" note="What one night costs on each website, step by step.">
         <PriceBreakdown withCoupon columns={OWN_SITES.map(s => ({ label: s.label, row: toRow(tonight.get(`${key}|${s.id}`)) }))} />
       </DetailSection>
@@ -158,9 +162,10 @@ export const CompetitorDetail: React.FC<{
   const rating = newest?.rating ?? competitor.baselineRating;
   const count = newest?.ratingsCount ?? competitor.baselineReviews;
   const place = [competitor.locality, competitor.city].filter(Boolean).join(', ');
+  const stars = useMemo(() => compRatingIndex(mine).get(competitor.compId), [mine, competitor.compId]);
 
   return (
-    <DetailPanel title={competitor.competitor} subtitle={`${place ? `${place} · ` : ''}near ${ourProperty}`} onClose={onClose}>
+    <DetailPanel title={competitor.competitor} subtitle={`${place ? `${place} · ` : ''}near ${ourProperty}`} extra={<SiteRatings ratings={stars} />} onClose={onClose}>
       <DetailSection title="About this hotel">
         <dl className="detail-facts">
           {rating != null && (

@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { Building2, Check, ExternalLink, Link2, Pencil, Plus, Power, Search, X } from 'lucide-react';
 import { DataStateBadge } from '../components/ui/DataStateBadge';
 import { PropertyPhoto } from '../components/brand/PropertyPhoto';
+import { SiteRatings } from '../components/simple/SiteRatings';
+import { housrRatingIndex, ratingsOf } from '../lib/ratings';
 import { useProperties, type PropertyView } from '../hooks/usePricingRecords';
 import { propertyService } from '../services/propertyService';
 import { useReviews } from '../hooks/useReviews';
@@ -99,6 +101,7 @@ const hasErrors = (links: Links) => PLATFORMS.some(platform => linkError(links[p
 export const PropertyManagement: React.FC = () => {
   const request = useProperties();
   const reviews = useReviews();
+  const stars = useMemo(() => housrRatingIndex(reviews.ratings), [reviews.ratings]);
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'all' | 'missing' | 'complete' | 'inactive'>('all');
   const [showAddForm, setShowAddForm] = useState(false);
@@ -343,6 +346,7 @@ export const PropertyManagement: React.FC = () => {
                     <div className="min-w-0">
                       <h3 className="truncate text-md font-bold text-ink-primary">{property.name || 'Unnamed property'}</h3>
                       <p className="text-xs text-ink-muted">{property.city || 'No city'}</p>
+                      <SiteRatings ratings={ratingsOf(stars, property.name || '')} />
                     </div>
                   </div>
                   <span className="badge shrink-0" data-tone={inactive ? 'neutral' : linkCount === 3 ? 'success' : linkCount === 0 ? 'danger' : 'warning'}>

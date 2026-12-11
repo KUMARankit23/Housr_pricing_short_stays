@@ -6,6 +6,8 @@ import { StayDateBar } from '../components/filters/StayDateBar';
 import { PriceTag, RowOpen } from '../components/simple/PriceTag';
 import { PropertyPriceDetail } from '../components/simple/Details';
 import { PropertyPhoto } from '../components/brand/PropertyPhoto';
+import { SiteRatings } from '../components/simple/SiteRatings';
+import { useHousrRatings } from '../hooks/useRatings';
 import { cellOf, cheapestOf, latestPropertyRows, type PriceCell } from '../lib/simpleView';
 import { byPortfolioOrder } from '../lib/portfolio';
 import { formatINR } from '../lib/format';
@@ -22,6 +24,7 @@ export const cellText = (c: PriceCell) => (c.kind === 'price' ? formatINR(c.amou
 export const SimplePrices: React.FC = () => {
   const { data: records, loading, error, retry } = usePricingRecords();
   const { data: properties } = useProperties();
+  const starsOf = useHousrRatings();
   const stay = useStayDate();
   const filter = usePropertyFilter();
   const [open, setOpen] = useState<string | null>(null);
@@ -72,6 +75,7 @@ export const SimplePrices: React.FC = () => {
                         <span>
                           <span className="simple-prop-name">{row.property.name}</span>
                           <span className="simple-prop-city">{row.property.city}</span>
+                          <SiteRatings ratings={starsOf(row.property.name)} />
                         </span>
                       </span>
                     </RowOpen>

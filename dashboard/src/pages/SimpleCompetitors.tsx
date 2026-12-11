@@ -6,12 +6,15 @@ import { StayDateBar } from '../components/filters/StayDateBar';
 import { PriceTag, RowOpen } from '../components/simple/PriceTag';
 import { CompetitorDetail, PropertyPriceDetail } from '../components/simple/Details';
 import { PropertyPhoto } from '../components/brand/PropertyPhoto';
+import { SiteRatings } from '../components/simple/SiteRatings';
+import { useHousrRatings } from '../hooks/useRatings';
+import { compRatingIndex } from '../lib/ratings';
 import { cellOf, cheapestOf, latestCompRows, latestPropertyRows, type PriceCell } from '../lib/simpleView';
 import { byPortfolioOrder } from '../lib/portfolio';
 import type { Competitor } from '../lib/compAnalytics';
 import { cellText } from './SimplePrices';
 import { useRoomAvailability } from '../hooks/useRoomAvailability';
-import { roomsAvailable } from '../lib/roomAvailability';
+import { roomsFor } from '../lib/roomAvailability';
 import { RoomsBand } from '../components/compsets/HousrBookings';
 
 const SITES = [
@@ -25,8 +28,8 @@ type Opened = { kind: 'us'; property: string } | { kind: 'hotel'; competitor: Co
 /**
  * Tab 2: for each Housr property, our price and the nearby hotels' prices on MakeMyTrip and
  * Goibibo for the same night. Green = cheapest in that column. Click a hotel for more.
- * It also shows how many of our rooms are still available that night (bookings sheet,
- * availability tab only), with a "Sold out" tag when none is left.
+ * It also shows our rooms for that night from the bookings sheet: total, available, sold and the
+ * average price they last sold at, with a "Sold out" tag when none is available.
  */
 export const SimpleCompetitors: React.FC = () => {
   const { competitors, rules, prices, loading, error, reload } = useCompSets();
@@ -36,6 +39,9 @@ export const SimpleCompetitors: React.FC = () => {
   const [open, setOpen] = useState<Opened | null>(null);
   const rooms = useRoomAvailability();
   const showRooms = !rooms.loading && !rooms.error;
+  // The latest stars, whatever night is picked.
+  const starsOf = useHousrRatings();
+  const compStars = useMemo(() => compRatingIndex(prices), [prices]);
 
   const cards = useMemo(() => {
     const comp = latestCompRows(prices, stay.night);
@@ -63,7 +69,7 @@ export const SimpleCompetitors: React.FC = () => {
   return (
     <div className="simple-page">
       <StayDateBar records={dated} loading={loading} nightOnly />
-      <p className="simple-note">Price for 1 night, with taxes, on the same website. Our property is on top. Green = cheapest in that column. Click a hotel to see more. Rooms available come from the availability sheet{rooms.checkedAt ? `, checked ${rooms.checkedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}` : ''}.</p>
+      <p className="simple-note">Price for 1 night, with taxes, on the same website. Our property is on top. Green = cheapest in that column. Click a hotel to see more. Our rooms (total, available, sold, last sold price) come from the bookings sheet{rooms.checkedAt ? `, checked ${rooms.checkedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}` : ''}.</p>
 
       {error && (
         <div className="simple-alert" role="alert">
@@ -72,16 +78,19 @@ export const SimpleCompetitors: React.FC = () => {
       )}
       {loading && !cards.length && <p className="simple-note" aria-busy="true">Loading competitor prices…</p>}
 
-      {rooms.error && <p className="simple-note">Rooms available could not be loaded. Prices below are not affected.</p>}
+      {rooms.error && <p className="simple-note">Our rooms could not be loaded from the bookings sheet. Prices below are not affected.</p>}
 
       <div className="simple-cards">
         {cards.map(card => (
           <section key={card.property} className="simple-card" aria-label={`${card.property} and nearby hotels`}>
             <h2 className="simple-card-title">
               <PropertyPhoto name={card.property} variant="avatar" className="h-10 w-10 rounded-xl" />
-              {card.property}
+              <span>
+                {card.property}
+                <SiteRatings ratings={starsOf(card.property)} />
+              </span>
             </h2>
-            {showRooms && <RoomsBand available={roomsAvailable(rooms.data, card.property, stay.night)} night={stay.night} />}
+            {showRooms && <RoomsBand rooms={roomsFor(rooms.data, card.property, stay.night)} night={stay.night} />}
             <table className="simple-table simple-table-compact simple-table-clickable">
               <thead>
                 <tr>
@@ -99,8 +108,13 @@ export const SimpleCompetitors: React.FC = () => {
                           ? { kind: 'hotel', competitor: line.competitor, property: card.property }
                           : { kind: 'us', property: card.property })}
                       >
-                        {line.name}
-                        {!line.competitor && <span className="us-flag">Us</span>}
+                        <span>
+                          <span className="block">
+                            {line.name}
+                            {!line.competitor && <span className="us-flag">Us</span>}
+                          </span>
+                          <SiteRatings ratings={line.competitor ? compStars.get(line.competitor.compId) : starsOf(card.property)} />
+                        </span>
                       </RowOpen>
                     </th>
                     {line.cells.map((cell, i) => (

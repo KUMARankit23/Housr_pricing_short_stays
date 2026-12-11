@@ -438,13 +438,17 @@ export function createApp(config, {
     }
   });
 
-  // Our rooms still empty per property per night (the bookings sheet's availability tab only),
-  // as the sheet shows them: rows of text cells. Signed-in users only, like every /api route.
+  // Our rooms per property per night from the bookings sheet: rooms still available, rooms sold
+  // (Apps Script drops revenue) and the average price they sold at (Daily ARR). Rows of text
+  // cells, as the sheet shows them. Signed-in users only, like every /api route.
+  const textRows = (rows) => (Array.isArray(rows) ? rows.filter(Array.isArray).map(r => r.map(c => (c == null ? '' : String(c)))) : []);
   app.get('/api/room-availability', async (req, res, next) => {
     try {
       const data = await cachedRead('roomAvailability', {}, res);
-      const rows = Array.isArray(data) ? data.filter(Array.isArray).map(r => r.map(c => (c == null ? '' : String(c)))) : [];
-      res.json(rows);
+      // Older Apps Script versions sent the availability rows alone.
+      res.json(Array.isArray(data)
+        ? { available: textRows(data), sold: [], price: [] }
+        : { available: textRows(data?.available), sold: textRows(data?.sold), price: textRows(data?.price) });
     } catch (err) {
       next(err);
     }

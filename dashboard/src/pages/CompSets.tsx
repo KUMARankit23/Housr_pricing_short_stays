@@ -16,6 +16,8 @@ import { csvFileName, downloadCsv, type CsvColumn } from '../lib/csv';
 import { formatTimestamp } from '../lib/format';
 import { ManageCompSets } from '../components/compsets/ManageCompSets';
 import { PropertyPhoto } from '../components/brand/PropertyPhoto';
+import { SiteRatings } from '../components/simple/SiteRatings';
+import { housrRatingIndex, ratingsOf, type SiteRatings as Stars } from '../lib/ratings';
 import { StayDateBar } from '../components/filters/StayDateBar';
 
 type View = 'overview' | 'manage';
@@ -68,7 +70,7 @@ function Tile({ icon: Icon, label, value, sub }: { icon: typeof Star; label: str
   );
 }
 
-function PropertyCard({ s, tracked, onOpen }: { s: CompSnapshot; tracked: string[] | null; onOpen: () => void }) {
+function PropertyCard({ s, tracked, stars, onOpen }: { s: CompSnapshot; tracked: string[] | null; stars?: Stars; onOpen: () => void }) {
   const pos = cardBadge(s, tracked);
   return (
     <button type="button" onClick={onOpen} className="card card-interactive w-full overflow-hidden text-left" aria-label={`Open comp set for ${s.rule.housrProperty}`}>
@@ -76,6 +78,7 @@ function PropertyCard({ s, tracked, onOpen }: { s: CompSnapshot; tracked: string
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-base font-bold text-ink-primary">{s.rule.housrProperty}</p>
+          <SiteRatings ratings={stars} />
           <p className="text-xs text-ink-muted">{s.rule.compSetId} · {s.entries.length} competitors</p>
         </div>
         <span className="badge" data-tone={pos.tone} title={pos.detail}>{pos.text}</span>
@@ -97,6 +100,7 @@ export const CompSets: React.FC = () => {
   const comp = useCompSets();
   const housr = usePricingRecords();
   const reviews = useReviews();
+  const stars = useMemo(() => housrRatingIndex(reviews.ratings), [reviews.ratings]);
   const props = useProperties();
   const stay = useStayDate();
 
@@ -264,7 +268,7 @@ export const CompSets: React.FC = () => {
 
           <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Housr properties">
             {snapshots.slice().sort((a, b) => (b.index ?? -1) - (a.index ?? -1)).map((s) => (
-              <PropertyCard key={s.rule.housrProperty} s={s} tracked={trackedForBadges} onOpen={() => setOpen(s.rule.housrProperty)} />
+              <PropertyCard key={s.rule.housrProperty} s={s} tracked={trackedForBadges} stars={ratingsOf(stars, s.rule.housrProperty)} onOpen={() => setOpen(s.rule.housrProperty)} />
             ))}
           </section>
         </>

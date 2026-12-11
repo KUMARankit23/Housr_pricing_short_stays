@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiGetShared } from '../services/api';
-import { parseRoomAvailability, type RoomAvailability } from '../lib/roomAvailability';
+import { parseRoomStatus, type RoomStatus } from '../lib/roomAvailability';
 import { todayIST } from '../lib/stayDate';
 
 /**
@@ -9,9 +9,9 @@ import { todayIST } from '../lib/stayDate';
  */
 export const ROOMS_REFRESH_MS = 60_000;
 
-/** Our rooms still empty per property per night (bookings sheet, read by the backend). */
+/** Our rooms available and sold per property per night (bookings sheet, read by the backend). */
 export function useRoomAvailability() {
-  const [data, setData] = useState<RoomAvailability>(() => new Map());
+  const [data, setData] = useState<RoomStatus>(() => new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
@@ -20,8 +20,10 @@ export function useRoomAvailability() {
     try {
       const r = await apiGetShared('/room-availability', { fresh });
       if (!r.ok) throw new Error(`Room availability unavailable (${r.status})`);
-      const rows: unknown = await r.json();
-      setData(parseRoomAvailability(Array.isArray(rows) ? rows.filter(Array.isArray).map(row => row.map(String)) : [], todayIST()));
+      const body: unknown = await r.json();
+      const rows = (v: unknown) => (Array.isArray(v) ? v.filter(Array.isArray).map(row => row.map(String)) : []);
+      const tables = Array.isArray(body) ? { available: rows(body) } : { available: rows((body as { available?: unknown })?.available), sold: rows((body as { sold?: unknown })?.sold), price: rows((body as { price?: unknown })?.price) };
+      setData(parseRoomStatus(tables, todayIST()));
       setError(null);
       setCheckedAt(new Date());
     } catch (e) {
