@@ -1,6 +1,6 @@
 // Background service worker: price collection runs, started ONLY by "Run now" in the popup.
 // There is no schedule: nothing starts a run by itself (no alarm, no catch-up on Chrome startup).
-// A run's retries may continue up to AutoCore.RUN_WINDOW_MINUTES (3 h) after Run now was pressed.
+// A run's retries may continue up to AutoCore.RUN_WINDOW_MINUTES (4 h) after Run now was pressed.
 // The 1-minute "auto-tick" alarm exists only while a run has work left (queue, retries, unsaved
 // rows): it resumes the run after the worker restarts, runs due retries and saves rows.
 // Pure logic lives in auto_core.js and scheduler.js (tested with `node --test extension/test/`).
@@ -191,7 +191,11 @@ async function openAndExtract(url, site) {
       // failing means an error page or a host we have no permission for.
       await waitForComplete(tab.id, A.LOAD_TIMEOUT_MS);
       try { frame = await readReady(); }
-      catch (e2) { throw Object.assign(new Error(e2.message), { reason: "blocked" }); }
+      catch (e2) {
+        let where = "";
+        try { const t = await chrome.tabs.get(tab.id); where = new URL(t.url || t.pendingUrl || url).hostname; } catch (e3) {}
+        throw Object.assign(new Error(e2.message), { reason: "blocked", evidence: `${where} · page could not be read (${String(e2.message).slice(0, 80)})` });
+      }
     }
     await heartbeat();
     const t = await chrome.tabs.get(tab.id);
@@ -238,7 +242,8 @@ async function releaseLock() {
  * run window. Returns { ok: true } or { ok: false, error }. A start that fails is NOT retried
  * by itself: the user presses Run now again.
  */
-async function startFullRun() {
+async function startFullRun(scope = "all") {
+  scope = A.normalizeScope(scope);
   const { url, token } = await chrome.storage.local.get(["url", "token"]);
   const now = Date.now();
   if (!url || !token) {
@@ -254,20 +259,34 @@ async function startFullRun() {
     await logError("properties", e);
     return { ok: false, error: runError };
   }
-  // Comp sets are optional: if they cannot be loaded, Housr prices are still collected.
+  // Comp sets are optional: if they cannot be loaded, Housr prices are still collected. A run of
+  // our prices only does not need them.
   let comps = null;
-  try { comps = await A.fetchCompSets(fetch.bind(self), url, token); }
-  catch (e) { await logError("compSets", e); }
-  const work = A.buildItems(props, comps);
+  if (scope !== "own") {
+    try { comps = await A.fetchCompSets(fetch.bind(self), url, token); }
+    catch (e) {
+      await logError("compSets", e);
+      if (scope === "comps") {
+        const runError = "Could not load the competitor list: " + String(e.message).slice(0, 120) + " · press the button again";
+        await setState({ lastRunStart: now, lastRunEnd: Date.now(), runError, runScope: scope });
+        return { ok: false, error: runError };
+      }
+    }
+  }
+  const work = A.filterScope(A.buildItems(props, comps), scope);
   // Fresh run: every item gets a clean attempt counter; drop items no longer in the master.
   const items = {};
   for (const it of work) {
     items[it.key] = { property: it.property, city: it.city, site: it.site, url: it.url, status: "pending", reason: "", at: null, attempts: 0, retryAt: null };
     for (const k of A.COMP_FIELDS) if (it[k] !== undefined) items[it.key][k] = it[k];
   }
+  // Rested sites (no MakeMyTrip/Goibibo page for 3 h) get the fast morning pace; otherwise the safe one.
+  const prev = await getState();
+  const lastOtaPageAt = A.lastOtaPage(prev);
+  const runMode = A.runModeAt(lastOtaPageAt, now);
   // sitePace resets: a slowdown after a block lasts for one run only. The run window starts now:
   // retries of this run may happen until RUN_WINDOW_MINUTES from now.
-  await setState({ lastRunStart: now, lastRunEnd: null, runError: work.length ? null : "no_active_items", items, queue: work, sitePace: {}, runWindow: A.makeRunWindow(now) });
+  await setState({ lastRunStart: now, lastRunEnd: null, runError: work.length ? null : "no_active_items", items, queue: work, sitePace: {}, runWindow: A.makeRunWindow(now), runScope: scope, runMode, otaBlocks: 0, lastOtaPageAt });
   await ensureTick();
   return { ok: true };
 }
@@ -310,12 +329,13 @@ async function drain() {
       const s = await getState();
       const planAt = Date.now();
       const plan = Sched.planNext({
+        shared: A.policyAt(planAt, s.runWindow, s.runMode).shared !== false,
         queue: s.queue,
         retries: A.pendingRetries(s.items),
         pace: s.sitePace || {},
         cooldowns: s.siteCooldown || {},
         nowMs: planAt,
-        // Retries belong to the run window (closed after 3 h or by Stop run).
+        // Retries belong to the run window (closed after 4 h or by Stop run).
         retriesAllowed: !!A.windowAt(planAt, s.runWindow)
       });
       if (!plan.next) {
@@ -332,6 +352,7 @@ async function drain() {
       const { next, fromQueue } = plan;
       const { url, token } = await chrome.storage.local.get(["url", "token"]);
       const dates = A.istStayDates(Date.now());           // recomputed for every item
+      const pageStart = Date.now();
       let result;
       if (!url || !token) result = { ok: false, reason: "settings_missing" };
       else {
@@ -340,21 +361,39 @@ async function drain() {
       }
 
       const cur = await getState();
-      // Several "listing removed" pages in a row on one site = the site is blocking us.
-      result = Sched.classifyResult(cur.sitePace, next.site, result);
       const prev = cur.items[next.key] || { ...next, attempts: 0 };
+      // Several "listing removed" pages in a row on one site = the site is blocking us. A link that
+      // was already "listing removed" earlier in this run is just a dead link.
+      const knownDead = prev.reason === "listing_unavailable" && result.reason === "listing_unavailable";
+      result = Sched.classifyResult(cur.sitePace, next.site, result, { knownDead });
       const nowMs = Date.now();
-      let rec = A.recordResult(prev, { ok: result.ok, reason: result.reason, action: result.action, nowMs, policy: A.policyAt(nowMs, cur.runWindow) });
+      let rec = A.recordResult(prev, { ok: result.ok, reason: result.reason, action: result.action, nowMs, policy: A.policyAt(nowMs, cur.runWindow, cur.runMode) });
       rec = A.limitRetryToWindow(rec, nowMs, cur.runWindow);   // retries must finish inside the run window
-      const items = { ...cur.items, [next.key]: { ...rec, checkin: dates.checkin } };
-      const queue = fromQueue ? cur.queue.filter((q) => q.key !== next.key) : cur.queue;
+      let items = { ...cur.items, [next.key]: { ...rec, checkin: dates.checkin } };
+      let queue = fromQueue ? cur.queue.filter((q) => q.key !== next.key) : cur.queue;
       const outbox = result.ok ? A.outboxAdd(cur.outbox, result.saves, { key: next.key, runId: cur.lastRunStart, nowMs }) : (cur.outbox || []);
       const blocked = A.BLOCK_REASONS.includes(result.reason);
-      const siteCooldown = A.updateCooldowns(cur.siteCooldown, next.site, result, nowMs);
-      // The site rests for its gap from now (longer after a block); the other sites carry on.
-      const sitePace = Sched.afterPage(cur.sitePace, next.site, nowMs, { blocked, reason: result.reason, policy: A.policyAt(nowMs, cur.runWindow) });
-      if (blocked) await logError("site paused " + next.site, new Error(result.reason + " on " + next.key));
-      await setState({ items, queue, outbox, siteCooldown, sitePace, running: { kind: "drain", heartbeat: Date.now() } });
+      const ota = A.OTA_SITES.includes(next.site);
+      // A fast run that MakeMyTrip/Goibibo blocks anyway finishes at the safe pace.
+      const runMode = blocked && ota ? "safe" : cur.runMode;
+      // The page's lane rests for its gap from now, longer after a block; Housr's own site carries on.
+      const sitePace = Sched.afterPage(cur.sitePace, next.site, nowMs, { blocked, reason: knownDead ? undefined : result.reason, policy: A.policyAt(nowMs, cur.runWindow, runMode), startMs: pageStart });
+      // A block always pauses MakeMyTrip + Goibibo together (their shared lane).
+      const lane = Sched.laneOf(next.site);
+      const otaBlocks = (cur.otaBlocks || 0) + (blocked && ota ? 1 : 0);
+      const blocks = ota ? otaBlocks : Sched.blocksOf(sitePace, next.site);
+      const siteCooldown = A.updateCooldowns(cur.siteCooldown, next.site, result, nowMs, { key: lane, minutes: Sched.cooldownMinutes(blocks) });
+      if (blocked) {
+        const detail = `${result.reason} on ${next.key}${cur.runMode === "fast" && runMode === "safe" ? " · fast run switched to the safe pace" : ""}${result.evidence ? " · " + result.evidence : ""}`;
+        if (blocks >= Sched.MAX_BLOCKS_PER_RUN) {
+          // Third block in this run: stop loading this lane's pages until the next Run now.
+          ({ queue, items } = Sched.dropLane(queue, items, lane, "site_blocked"));
+          await logError(`site stopped for this run (${lane}, block ${blocks})`, new Error(detail));
+        } else {
+          await logError(`site paused ${Sched.cooldownMinutes(blocks)} min (${lane}, block ${blocks})`, new Error(detail));
+        }
+      }
+      await setState({ items, queue, outbox, siteCooldown, sitePace, runMode, otaBlocks, ...(ota ? { lastOtaPageAt: pageStart } : {}), running: { kind: "drain", heartbeat: Date.now() } });
     }
     // Pages done (or waiting for a later retry): save whatever is due now.
     await flushOutbox(Infinity);
@@ -413,7 +452,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (starting || inMemoryRunning || (s.running && !A.lockIsStale(s.running, Date.now()))) { reply({ ok: false, error: "A run is already in progress" }); return; }
       starting = true;
       try {
-        const res = await startFullRun();
+        const res = await startFullRun(msg.scope);
         reply(res);
         if (res.ok) await drain();
       } finally { starting = false; }

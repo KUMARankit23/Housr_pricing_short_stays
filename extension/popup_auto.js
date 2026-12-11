@@ -5,12 +5,13 @@
   const REASONS = {
     captcha: "captcha shown", blocked: "blocked / error page", empty_page: "empty page", no_price: "no price found",
     timeout: "page load timeout", save_failed: "save to sheet failed", date_mismatch: "page shows other dates",
-    dates_unverified: "dates not in page URL", bad_url: "bad URL in Property_Master", no_window: "no Chrome window open", needs_booking_link: "needs the letsbook.me booking link", window_closed: "run window (3 h after Run now) closed",
+    dates_unverified: "dates not in page URL", bad_url: "bad URL in Property_Master", no_window: "no Chrome window open", needs_booking_link: "needs the letsbook.me booking link", window_closed: "run window (4 h after Run now) closed",
     tab_closed: "tab closed", settings_missing: "URL/token missing", error: "unexpected error",
     wrong_page: "site showed a different page (search/home) instead of the hotel",
     wrong_hotel: "link opens a different hotel: fix the competitor link",
     listing_unavailable: "listing not found on the site (removed or dead link)",
-    soft_block: "site served empty pages (it is limiting us): paused 15 min"
+    soft_block: "site served empty pages (it is limiting us): paused",
+    site_blocked: "MakeMyTrip/Goibibo blocked us 3 times: skipped for this run"
   };
   // "captcha (window closed)" -> "captcha shown (window closed)"
   const reasonLabel = (r) => { const m = /^(.*?)( \(window closed\))?$/.exec(String(r || "")); return (REASONS[m[1]] || m[1]) + (m[2] || ""); };
@@ -41,9 +42,25 @@
     const w = s.runWindow;
     const windowOpen = !!(w && now >= w.startMs && now < w.endMs);
 
+    const RUN_LABEL = { own: "Our prices", comps: "Competitors", all: "Everything" };
+    // Rest status: the next run is fast only 3 h after the last MakeMyTrip/Goibibo page.
+    let lastOta = s.lastOtaPageAt || 0;
+    for (const v of Object.values(items)) if ((v.site === "makemytrip" || v.site === "goibibo") && v.at && v.at > lastOta) lastOta = v.at;
+    const restedAt = lastOta ? lastOta + 3 * 3600000 : 0;
+    const restEl = el("auto-rest");
+    if (running || queued) {
+      restEl.textContent = s.runMode === "fast" ? "⚡ This run uses the fast pace (sites were rested)." : "🐢 This run uses the slow safe pace.";
+      restEl.style.color = "#555";
+    } else if (restedAt && now < restedAt) {
+      restEl.textContent = `🐢 Ran less than 3 h ago: a run now uses the slow safe pace. Fast again after ${fmtTime(restedAt)}.`;
+      restEl.style.color = "#b45309";
+    } else {
+      restEl.textContent = "⚡ Sites rested: the next run uses the fast pace (~1 h for everything).";
+      restEl.style.color = "#0b7f7a";
+    }
     if (!s.lastRunStart) el("auto-last").textContent = running ? "running…" : "never";
     else {
-      const parts = [fmtTime(s.lastRunStart), `${c.saved} saved` + (c.comp ? ` (${c.comp} competitor)` : ""), `${c.failed} failed`];
+      const parts = [`${fmtTime(s.lastRunStart)} (${RUN_LABEL[s.runScope] || "Everything"})`, `${c.saved} saved` + (c.comp ? ` (${c.comp} competitor)` : ""), `${c.failed} failed`];
       if (c.retry) parts.push(`${c.retry} retry pending` + (windowOpen ? ` (until ${fmtTime(w.endMs)})` : ""));
       const unsent = (s.outbox || []).filter((e) => !e.bestEffort).length;
       if (unsent) parts.push(`${unsent} waiting to save`);
@@ -63,7 +80,7 @@
     const lastErr = (s.errors || []).slice(-1)[0];
     const errEl = document.getElementById("auto-error");
     if (errEl) errEl.textContent = lastErr && Date.now() - lastErr.at < 86400000 ? `Last problem ${fmtTime(lastErr.at)}: ${lastErr.message}` : "";
-    el("auto-run").disabled = !!running;
+    for (const id of RUN_BUTTONS) el(id).disabled = !!running;
     // Stop is only useful while the run still has pages to load or retries to make.
     el("auto-stop").disabled = !(running || queued || (c.retry && windowOpen));
   }
@@ -82,10 +99,12 @@
     render();
   });
 
-  el("auto-run").addEventListener("click", async () => {
+  const RUN_BUTTONS = ["auto-run-own", "auto-run-comps", "auto-run"];
+  for (const id of RUN_BUTTONS) el(id).addEventListener("click", async (ev) => {
+    const scope = ev.currentTarget.dataset.scope || "all";
     el("auto-msg").textContent = "⏳ Starting…"; el("auto-msg").className = "";
     try {
-      const res = await chrome.runtime.sendMessage({ type: "auto:runNow" });
+      const res = await chrome.runtime.sendMessage({ type: "auto:runNow", scope });
       el("auto-msg").className = res && res.ok ? "status-info" : "status-error";
       el("auto-msg").textContent = res && res.ok
         ? "▶ Run started. Tabs open in the background one at a time. You can close this popup; keep Chrome open until the run finishes."

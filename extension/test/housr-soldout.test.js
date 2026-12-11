@@ -73,7 +73,7 @@ test('page with no plans and no sold-out marker is a failure (retry), never a so
 });
 
 test('older one-line layout still parses', () => {
-  const d = Parse.extractOffer('Accommodation Only\n₹1,100.00\nTotal for 1 Room\n•\n1 Night\n+ ₹55.00 Taxes & fees\nTotal for stay\n₹1,155.00\nincl. taxes\n', 'housr');
+  const d = Parse.extractOffer('Accommodation Only\n₹1,100.00\nTotal for 1 Room\n•\n1 Night\n+ ₹55.00 Taxes & fees\nTotal for stay\n₹1,155.00\nincl. taxes\nSelect Room\n', 'housr');
   assert.equal(d.final, 1155);
   assert.equal(d.listed, 1100);
 });
@@ -136,3 +136,18 @@ test('letsbook "taxes included" layout: sold-out plans never count; mixed with t
   assert.equal(Parse.extractOffer(inclPlan('150', '60', 'Select Room'), 'housr'), null);
 });
 
+// Live 11 Dec 2026 14:50, HSR-1 for tonight: every plan "Sold Out", "Rooms available from 12 Dec",
+// and the first plan's price labelled "Lowest price on 12 Dec" (tomorrow's price, not tonight's).
+const HSR1_SOLD_OUT = "HSR-1\nRooms :\nShow Available\nShowing\n3\nof\n3\nOffers\n\nClear All\nRooms available from\n12 Dec\nUpdate your check-in to view available rooms.\nChange dates\nAvailable rooms\nStandard\nMax Adults:\n2\nTop Amenities\nAir Conditioner\nBathroom\nTV\nView Room Details\nNext available check-in:\n12 Dec\nChange your check-in date to book this room.\nView availability\nFilling Fast\nBest seller\nAccommodation Only\n1 Adult Included\nRoom only\nNon-refundable\nRate Details\nLowest price on 12 Dec\n₹1,785.00\nTotal for 1 Night\n₹85.00 Taxes & fees included\nSold Out\nAccommodation with Breakfast\n1 Adult Included\nRoom only\nNon-refundable\nRate Details\nAvailability Calendar\n₹1,890.00\nTotal for 1 Night\n₹90.00 Taxes & fees included\nSold Out\nAccommodation with Breakfast and Dinner\n1 Adult Included\nMax Occupancy: 2\nRoom only\nNon-refundable\nRate Details\nAvailability Calendar\n₹2,100.00\nTotal for 1 Night\n₹100.00 Taxes & fees included\nSold Out\n41% OFF\nRate Check\n";
+
+test('live 11 Dec 2026 HSR-1: sold out tonight; a half-loaded page (no Sold Out / Select Room yet) is retried, never a price', () => {
+  const c = (text) => A.buildCapture({ token: 'T', item: { site: 'housr', property: 'HSR-1', city: 'Bangalore' }, dates: { checkin: '2026-12-11', checkout: '2026-12-12' }, frame: { title: 'HSR-1', text }, Parse });
+  const sold = c(HSR1_SOLD_OUT);
+  assert.equal(sold.ok, true); assert.equal(sold.payload.sold_out, 'YES'); assert.equal(sold.payload.final, null);
+  // The plan buttons load after the prices: read too early, no plan says Sold Out OR Select Room.
+  const half = c(HSR1_SOLD_OUT.replace(/\nSold Out/g, ''));
+  assert.deepEqual(half, { ok: false, reason: 'no_price' });
+  assert.ok(Parse.housrOffers(HSR1_SOLD_OUT.replace(/\nSold Out/g, '')).every((o) => !o.open && !o.soldOut));
+  const open = c(HSR1_SOLD_OUT.replace(/\nSold Out/g, '\nSelect Room'));
+  assert.equal(open.payload.sold_out, 'NO'); assert.equal(open.payload.final, 1785);
+});

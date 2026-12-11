@@ -9,18 +9,41 @@
   // ---------------------------------------------------------------------------
   // Run constants
   // ---------------------------------------------------------------------------
-  // Retries of a run may happen up to this long after Run now was pressed.
-  A.RUN_WINDOW_MINUTES = 180;
-  // Retry and pace settings while a run window is open: retry every 10 min (max 6), MakeMyTrip
-  // pages 12-25 s apart (Goibibo x2, see scheduler.js).
-  A.RUN_POLICY = Object.freeze({ retryDelayMinutes: 10, maxRetries: 6, gapMinMs: 12000, gapMaxMs: 25000 });
+  // Retries of a run may happen up to this long after Run now was pressed. 4 h: the first pass
+  // takes about 2 h 20 min at the pace below and a lane may be paused 30 + 45 min after blocks.
+  A.RUN_WINDOW_MINUTES = 240;
+  // Retry and pace settings while a run window is open: retry every 10 min (max 6). MakeMyTrip and
+  // Goibibo share one lane (scheduler.js) and its pages START 40-60 s apart, however fast they load:
+  // at most 15 and on average 12 pages per 10 minutes for both sites TOGETHER. Live 10-11 Dec 2026
+  // every fresh block came after 23-33 pages in 10 min (MakeMyTrip 12-25 s after its own pages plus
+  // Goibibo 24-50 s after its own, each site in its own lane).
+  A.RUN_POLICY = Object.freeze({ retryDelayMinutes: 10, maxRetries: 6, gapMinMs: 40000, gapMaxMs: 60000, shared: true });
+  // A RESTED run (no MakeMyTrip/Goibibo page for REST_HOURS) uses the pace of the morning run of
+  // 11 Dec 2026, which loaded all 170 MakeMyTrip/Goibibo pages in 64 min without a single block:
+  // each site in its own lane, MakeMyTrip 12-25 s after its own page, Goibibo twice that. The same
+  // pace was blocked within 11 min when started only ~2 h after that run: the sites count our
+  // pages over a few hours. A fast run that is blocked anyway switches to RUN_POLICY (safe).
+  A.FAST_POLICY = Object.freeze({ retryDelayMinutes: 10, maxRetries: 6, gapMinMs: 12000, gapMaxMs: 25000, shared: false,
+    siteFactor: Object.freeze({ goibibo: 2 }) });
+  A.REST_HOURS = 3;
+  A.OTA_SITES = ["makemytrip", "goibibo"];
+  /** When the sites are rested again: REST_HOURS after the last MakeMyTrip/Goibibo page (null = never loaded). */
+  A.restedAt = (lastOtaPageAt) => (lastOtaPageAt ? lastOtaPageAt + A.REST_HOURS * 3600000 : null);
+  /** "fast" when rested, otherwise "safe". */
+  A.runModeAt = (lastOtaPageAt, nowMs) => (!lastOtaPageAt || nowMs >= A.restedAt(lastOtaPageAt) ? "fast" : "safe");
+  /** The last MakeMyTrip/Goibibo page we know of: the stored time or a page of the previous run. */
+  A.lastOtaPage = (state) => {
+    let last = (state && state.lastOtaPageAt) || 0;
+    for (const v of Object.values((state && state.items) || {})) if (v && A.OTA_SITES.includes(v.site) && v.at && v.at > last) last = v.at;
+    return last || null;
+  };
   // Defaults outside an open run window.
   A.RETRY_DELAY_MINUTES = 20;        // failed item retried 20 min later
   A.MAX_RETRIES = 2;                 // at most 2 retries per item per run
-  // Rest between two pages of the SAME MakeMyTrip/Goibibo site (outside a run window; inside one
-  // RUN_POLICY applies). Housr's own site has a shorter gap: see scheduler.js.
-  A.GAP_MIN_MS = 20000;
-  A.GAP_MAX_MS = 40000;
+  // Rest between two MakeMyTrip/Goibibo pages (outside a run window; inside one RUN_POLICY
+  // applies). Housr's own site has a shorter gap: see scheduler.js.
+  A.GAP_MIN_MS = 50000;
+  A.GAP_MAX_MS = 75000;
   A.LOAD_TIMEOUT_MS = 60000;         // tab must reach status "complete" within this
   A.PRICE_WAIT_MS = 25000;           // after load: wait at most this long for the price block to render
   A.READY_QUIET_MS = 1000;           // price block present AND page unchanged this long -> read it
@@ -253,10 +276,14 @@
     quietMs: A.READY_QUIET_MS, settleMaxMs: A.READY_SETTLE_MAX_MS, maxMs: A.PRICE_WAIT_MS
   });
 
+  // Block / error pages are short. On a full hotel page, words like "forbidden" or "service
+  // unavailable" are house rules or amenities ("Pets are forbidden"), never a block.
+  A.SHORT_PAGE_CHARS = 1500;
   A.detectBlock = (title, text) => {
-    const head = `${title || ""}\n${String(text || "").slice(0, 2000)}`;
+    const body = String(text || "");
+    const head = `${title || ""}\n${body.slice(0, 2000)}`;
     if (CAPTCHA_RX.test(head)) return "captcha";
-    if (BLOCKED_RX.test(head)) return "blocked";
+    if (BLOCKED_RX.test(String(title || "")) || (body.trim().length < A.SHORT_PAGE_CHARS && BLOCKED_RX.test(head))) return "blocked";
     if (BARE_STATUS_RX.test(String(text || ""))) return "blocked";
     if (String(text || "").trim().length < 200) return "empty_page";
     return null;
@@ -270,15 +297,28 @@
   // soft_block: the site serves empty "removed listing" pages for every hotel (seen on Goibibo,
   // 10 Dec 2026) instead of a captcha. Decided by Scheduler.classifyResult.
   A.BLOCK_REASONS = ["captcha", "blocked", "soft_block"];
-  A.SITE_COOLDOWN_MINUTES = 15;
+  // Default pause; the run passes its own (Scheduler.cooldownMinutes: 30 min, then 45 min).
+  A.SITE_COOLDOWN_MINUTES = 30;
 
-  /** New cooldown map after a result: blocks start/extend a site's pause; a save clears it. */
-  A.updateCooldowns = (cooldowns, site, result, nowMs) => {
+  /**
+   * New cooldown map after a result: a block starts/extends the pause of `key` (the site's lane,
+   * e.g. MakeMyTrip + Goibibo together); a save clears it. opts: { key = site, minutes }.
+   */
+  A.updateCooldowns = (cooldowns, site, result, nowMs, { key = site, minutes = A.SITE_COOLDOWN_MINUTES } = {}) => {
     const next = { ...(cooldowns || {}) };
     if (!site) return next;
-    if (result && A.BLOCK_REASONS.includes(result.reason)) next[site] = nowMs + A.SITE_COOLDOWN_MINUTES * 60000;
-    else if (result && result.ok) delete next[site];
+    if (result && A.BLOCK_REASONS.includes(result.reason)) next[key] = nowMs + minutes * 60000;
+    else if (result && result.ok) { delete next[key]; delete next[site]; }
     return next;
+  };
+
+  /** What a block page said (title + start of the text), for the error log: no page, no clue. */
+  A.blockEvidence = (frame) => {
+    const title = String((frame && frame.title) || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    const text = String((frame && frame.text) || "").replace(/\s+/g, " ").trim().slice(0, 160);
+    let host = "";
+    try { host = new URL(String((frame && frame.url) || "")).hostname; } catch (e) {}
+    return [host, title && `title "${title}"`, `text "${text}"`].filter(Boolean).join(" · ");
   };
 
   /** Stable id of one capture: run + link + night (no run id → no id, the sheet then always saves). */
@@ -332,7 +372,7 @@
   A.buildCapture = ({ token, item, dates, frame, Parse }) => {
     const text = (frame && frame.text) || "";
     const block = A.detectBlock(frame && frame.title, text);
-    if (block) return { ok: false, reason: block };
+    if (block) return { ok: false, reason: block, evidence: A.blockEvidence(frame) };
 
     // Not bookable tonight (the site then advertises OTHER dates' prices): record as sold out,
     // never as a price.
@@ -482,6 +522,25 @@
     return items;
   };
 
+  // ---------------------------------------------------------------------------
+  // What a run loads. MakeMyTrip + Goibibo allow ~12 pages per 10 min (scheduler.js), so a run's
+  // length is its number of MakeMyTrip/Goibibo pages: our 21 properties are ~42 (about 35 min),
+  // the 64 competitors ~128 (about 1 h 50 min). Separate runs give the same data, never faster.
+  //   own   = our properties on every site (Housr, MakeMyTrip, Goibibo)
+  //   comps = competitor pages only
+  //   all   = both (the original Run now)
+  // ---------------------------------------------------------------------------
+  A.RUN_SCOPES = ["own", "comps", "all"];
+  A.SCOPE_LABEL = { own: "Our prices", comps: "Competitors", all: "Everything" };
+  /** Known scope or "all" (anything else, e.g. an old popup sending no scope). */
+  A.normalizeScope = (scope) => (A.RUN_SCOPES.includes(scope) ? scope : "all");
+  /** Items of `scope` from buildItems' list, run order kept. */
+  A.filterScope = (items, scope) => {
+    const sc = A.normalizeScope(scope);
+    if (sc === "all") return items || [];
+    return (items || []).filter((it) => (sc === "comps") === (it && it.kind === "comp"));
+  };
+
   /** Competitor price row for the Apps Script "saveCompPrice" action (price + rating from one page). */
   A.buildCompPayload = (token, item, price, rating, dates, runId) => ({
     token,
@@ -551,8 +610,8 @@
   A.lockIsStale = (lock, nowMs) => !lock || !lock.heartbeat || nowMs - lock.heartbeat > A.LOCK_STALE_MS;
 
   /** Retry/pace settings: RUN_POLICY inside the open run window, the defaults outside it. */
-  A.policyAt = (nowMs, runWindow) =>
-    A.windowAt(nowMs, runWindow) ? A.RUN_POLICY : { retryDelayMinutes: A.RETRY_DELAY_MINUTES, maxRetries: A.MAX_RETRIES, gapMinMs: A.GAP_MIN_MS, gapMaxMs: A.GAP_MAX_MS };
+  A.policyAt = (nowMs, runWindow, mode) =>
+    A.windowAt(nowMs, runWindow) ? (mode === "fast" ? A.FAST_POLICY : A.RUN_POLICY) : { shared: true, retryDelayMinutes: A.RETRY_DELAY_MINUTES, maxRetries: A.MAX_RETRIES, gapMinMs: A.GAP_MIN_MS, gapMaxMs: A.GAP_MAX_MS };
 
   A.summarize = (items) => {
     const out = { saved: 0, failed: 0, retry: 0 };
@@ -605,7 +664,7 @@
 
     let frame;
     try { frame = await deps.openAndExtract(pageUrl, item.site); }
-    catch (e) { return { ok: false, reason: (e && e.reason) || "timeout" }; }
+    catch (e) { return { ok: false, reason: (e && e.reason) || "timeout", ...(e && e.evidence ? { evidence: e.evidence } : {}) }; }
 
     const cap = A.buildCapture({ token: deps.token, item, dates, frame, Parse });
     if (!cap.ok) return cap;
