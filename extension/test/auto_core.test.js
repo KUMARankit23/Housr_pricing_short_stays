@@ -171,6 +171,19 @@ test("failed item retries 20 min later, at most twice, then stays failed", () =>
   assert.equal(s.status, "failed"); assert.equal(s.retryAt, null); assert.equal(s.reason, "captcha"); assert.equal(s.attempts, 3);
 });
 
+test("a removed listing gets one retry, even when the run policy allows more", () => {
+  const policy = { ...A.RUN_POLICY };
+  assert.ok(policy.maxRetries > 1);
+  let s = A.recordResult({ property: "C", site: "makemytrip", attempts: 0 }, { ok: false, reason: "listing_unavailable", nowMs: 0, policy });
+  assert.equal(s.status, "retry");
+  s = A.recordResult(s, { ok: false, reason: "listing_unavailable", nowMs: 1, policy });
+  assert.equal(s.status, "failed"); assert.equal(s.retryAt, null); assert.equal(s.attempts, 2);
+  // Other failures keep the full run policy.
+  let t = A.recordResult({ property: "C", site: "makemytrip", attempts: 0 }, { ok: false, reason: "timeout", nowMs: 0, policy });
+  t = A.recordResult(t, { ok: false, reason: "timeout", nowMs: 1, policy });
+  assert.equal(t.status, "retry");
+});
+
 test("success on a retry clears the retry", () => {
   let s = A.recordResult({ property: "A", site: "housr", attempts: 0 }, { ok: false, reason: "no_price", nowMs: 0 });
   s = A.recordResult(s, { ok: true, action: "updated", nowMs: 1 });
