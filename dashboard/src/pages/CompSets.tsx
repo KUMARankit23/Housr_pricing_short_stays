@@ -16,6 +16,7 @@ import { csvFileName, downloadCsv, type CsvColumn } from '../lib/csv';
 import { formatTimestamp } from '../lib/format';
 import { ManageCompSets } from '../components/compsets/ManageCompSets';
 import { PropertyPhoto } from '../components/brand/PropertyPhoto';
+import { StayDateBar } from '../components/filters/StayDateBar';
 
 type View = 'overview' | 'manage';
 const inr = (v: number | null | undefined) => (v == null ? '—' : `₹${Math.round(v).toLocaleString('en-IN')}`);
@@ -104,7 +105,8 @@ export const CompSets: React.FC = () => {
   // Prices are compared as the guest pays them; floor, ceiling and suggestions stay before tax.
   const basis: PriceBasis = 'final';
   const [city, setCity] = useState('all');
-  const [night, setNight] = useState(stay.night);
+  // The night is shared with every page (date bar at the top).
+  const night = stay.night;
   const [open, setOpen] = useState<string | null>(null);
   const [trendDays, setTrendDays] = useState(14);
   const [msg, setMsg] = useState('');
@@ -189,15 +191,6 @@ export const CompSets: React.FC = () => {
           {view === 'overview' && (
             <div className="flex flex-wrap items-end gap-3">
               <div className="field">
-                <span className="label">Stay night</span>
-                <div className="flex items-center gap-1">
-                  <button type="button" className="btn btn-secondary btn-sm h-9" aria-label="Previous night" onClick={() => setNight(addDays(night, -1))}>‹</button>
-                  <input type="date" className="input h-9 rounded-full" value={night} onChange={(e) => e.target.value && setNight(e.target.value)} aria-label="Stay night" />
-                  <button type="button" className="btn btn-secondary btn-sm h-9" aria-label="Next night" onClick={() => setNight(addDays(night, 1))}>›</button>
-                  <button type="button" className="chip" aria-pressed={night === stay.today} onClick={() => setNight(stay.today)}>Tonight</button>
-                </div>
-              </div>
-              <div className="field">
                 <span className="label">OTA</span>
                 <div className="flex gap-1" role="group" aria-label="OTA">
                   {(['makemytrip', 'goibibo'] as CompSite[]).map((s) => (
@@ -226,6 +219,7 @@ export const CompSets: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-content space-y-6 p-4 sm:p-6 lg:p-8">
+      {view === 'overview' && <StayDateBar records={comp.prices} loading={loading} nightOnly />}
       {!filtersAboveTable && filters}
 
       {loading && <p className="text-sm text-ink-muted" role="status">Loading comp sets…</p>}

@@ -3,6 +3,7 @@ import { usePropertyFilter } from './propertyFilterContext';
 import { apiGetShared, readPersisted } from '../services/api';
 import { normalizeCompPrices, normalizeCompSets, type CompPrice, type Competitor, type RateRule } from '../lib/compAnalytics';
 import { addDays, todayIST } from '../lib/stayDate';
+import { isTrackedProperty } from '../lib/portfolio';
 
 const REFRESH_MS = 2 * 60_000;
 /** Competitor prices are loaded for this many past nights (plus future nights already captured). */
@@ -61,9 +62,9 @@ export function useCompSets() {
 
   // With a property chosen in the header search: only its rate rules, and only the comp sets those rules use
   // (a comp set can be shared by two Housr properties; the other property's rule is hidden).
+  // Always: only the dashboard's properties (lib/portfolio) and the comp sets they use.
   const visible = useMemo(() => {
-    if (!filter.selected) return { competitors, rules, prices };
-    const ownRules = rules.filter(rule => filter.matches(rule.housrProperty));
+    const ownRules = rules.filter(rule => isTrackedProperty(rule.housrProperty) && filter.matches(rule.housrProperty));
     const setIds = new Set(ownRules.map(rule => rule.compSetId));
     return {
       competitors: competitors.filter(c => setIds.has(c.compSetId)),

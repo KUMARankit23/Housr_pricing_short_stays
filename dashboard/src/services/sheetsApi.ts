@@ -9,6 +9,7 @@
 import { PricingRecord, PropertyPricing } from '../types/pricing';
 import { Property } from '../types/property';
 import { apiFetch, apiGetShared, readPersisted } from './api';
+import { isTrackedProperty } from '../lib/portfolio';
 
 function normalizeSoldOut(value: unknown): PricingRecord['soldOut'] {
   const status = String(value ?? '').trim().toUpperCase();
@@ -90,7 +91,8 @@ export const PRICING_PATH = `/pricing?limit=${PRICING_ROW_LIMIT}`;
 /** Transform from snake_case (Apps Script) to camelCase (React). */
 function parsePricing(data: unknown): PricingRecord[] {
   if (!Array.isArray(data)) throw new APIError('Invalid pricing response.');
-  return data.map((record: any) => ({
+  // Only the dashboard's properties (lib/portfolio).
+  return data.filter((record: any) => isTrackedProperty(record?.property)).map((record: any) => ({
     capturedAt: record.captured_at,
     checkin: record.checkin,
     checkout: record.checkout,
@@ -177,7 +179,7 @@ function parseProperties(data: unknown): Property[] {
       updatedAt: nullableString(prop.updated_at),
       notes: nullableString(prop.notes)
     } satisfies Property;
-  });
+  }).filter(property => isTrackedProperty(property.name));   // only the dashboard's properties (lib/portfolio)
 }
 
 /** Pricing / properties last saved in this browser (shown at once while fresh data loads), or null. */

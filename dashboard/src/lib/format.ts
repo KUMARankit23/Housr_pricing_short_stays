@@ -8,8 +8,9 @@ type MaybeNumber = number | null | undefined;
 const isNumber = (n: MaybeNumber): n is number => typeof n === 'number' && Number.isFinite(n);
 
 export const fmtInt = (n: MaybeNumber) => isNumber(n) ? new Intl.NumberFormat(LOCALE).format(n) : MISSING;   // 12,34,567
+// Whole rupees by default (₹3,149, not ₹3,148.96): easier to read; pass `frac` for paise.
 export const fmtINR = (n: MaybeNumber, frac = 0) => isNumber(n)
-  ? new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'INR', minimumFractionDigits: frac, maximumFractionDigits: 2 }).format(n)
+  ? new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'INR', minimumFractionDigits: frac, maximumFractionDigits: frac }).format(n)
   : MISSING;
 export const fmtCompactINR = (n: MaybeNumber) => isNumber(n)
   ? new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'INR', notation: 'compact', maximumFractionDigits: 1 }).format(n) // ₹1.2L / ₹3.4Cr

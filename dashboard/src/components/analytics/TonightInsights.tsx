@@ -25,10 +25,10 @@ const TREND_NIGHTS = 14;
 type Position = 'cheapest' | 'close' | 'above' | 'na';
 const POSITION_CSV: Record<Position, string> = { cheapest: 'cheapest', close: 'within 5%', above: 'above market', na: 'no comparison' };
 const POSITION_META: Record<Position, { label: string; color: string }> = {
-  cheapest: { label: 'Housr cheapest', color: 'var(--chart-3)' },
-  close: { label: 'Within 5% of market', color: 'var(--chart-4)' },
-  above: { label: 'Above market', color: 'var(--chart-1)' },
-  na: { label: 'No comparison yet', color: 'var(--border-strong)' }
+  cheapest: { label: 'We are cheapest', color: 'var(--chart-3)' },
+  close: { label: 'About the same', color: 'var(--chart-4)' },
+  above: { label: 'We cost more', color: 'var(--chart-1)' },
+  na: { label: 'Can’t compare yet', color: 'var(--border-strong)' }
 };
 
 function priceOf(row: PricingComparisonRow, ota: OTA): number | null {
@@ -186,21 +186,21 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
   const comparableNote = `${summary.compared} comparable ${summary.compared === 1 ? 'property' : 'properties'} (available Housr price and at least one available MakeMyTrip or Goibibo price)`;
   const heroStats = [
     {
-      label: 'Avg Housr price',
+      label: 'Our average price',
       value: summary.avgHousr === null ? '—' : formatINR(summary.avgHousr),
       raw: summary.avgHousr,
       formula: 'Mean of the Housr final price (after discounts and taxes) over comparable properties only, so it is like-for-like with Avg lowest OTA.',
       included: comparableNote
     },
     {
-      label: 'Avg lowest OTA',
+      label: 'Cheapest other site (avg)',
       value: summary.avgMarket === null ? '—' : formatINR(summary.avgMarket),
       raw: summary.avgMarket,
       formula: 'Mean of the lowest available MakeMyTrip or Goibibo final price over comparable properties.',
       included: comparableNote
     },
     {
-      label: 'Avg gap vs market',
+      label: 'We cost more by',
       value: summary.avgGapPct === null ? '—' : `${summary.avgGapPct > 0 ? '+' : ''}${(summary.avgGapPct * 100).toFixed(1)}%`,
       raw: summary.avgGapPct === null ? null : summary.avgGapPct * 100,
       formula: 'Mean of (Housr final − lowest OTA final) ÷ lowest OTA final × 100 per comparable property. Positive = Housr is dearer.',
@@ -217,12 +217,12 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
 
   type KpiRow = { metric: string; value: number | string | null; formula: string; included: string };
   const kpiRows: KpiRow[] = [
-    ...heroStats.map(stat => ({ metric: stat.label === 'Avg gap vs market' ? 'Avg gap vs market (%)' : stat.label, value: stat.raw, formula: stat.formula, included: stat.included })),
-    { metric: 'Captured listings', value: summary.pairs, formula: 'Listings captured (latest per property and site).', included: `${rows.length} properties` },
-    { metric: 'Housr cheapest', value: summary.counts.cheapest, formula: 'Comparable properties where Housr final ≤ lowest OTA final.', included: comparableNote },
-    { metric: 'Within 5%', value: summary.counts.close, formula: 'Comparable properties where Housr final is above the lowest OTA final by at most 5%.', included: comparableNote },
-    { metric: 'Above market', value: summary.counts.above, formula: 'Comparable properties where Housr final is more than 5% above the lowest OTA final.', included: comparableNote },
-    { metric: 'No comparison', value: summary.counts.na, formula: 'Properties missing an available Housr price or any available OTA price.', included: `${rows.length} properties tracked` }
+    ...heroStats.map(stat => ({ metric: stat.label === 'We cost more by' ? 'We cost more by (%)' : stat.label, value: stat.raw, formula: stat.formula, included: stat.included })),
+    { metric: 'Prices checked', value: summary.pairs, formula: 'Listings captured (latest per property and site).', included: `${rows.length} properties` },
+    { metric: 'We are cheapest', value: summary.counts.cheapest, formula: 'Comparable properties where Housr final ≤ lowest OTA final.', included: comparableNote },
+    { metric: 'About the same (within 5%)', value: summary.counts.close, formula: 'Comparable properties where Housr final is above the lowest OTA final by at most 5%.', included: comparableNote },
+    { metric: 'We cost more (over 5%)', value: summary.counts.above, formula: 'Comparable properties where Housr final is more than 5% above the lowest OTA final.', included: comparableNote },
+    { metric: 'Can’t compare yet', value: summary.counts.na, formula: 'Properties missing an available Housr price or any available OTA price.', included: `${rows.length} properties tracked` }
   ];
   const KPI_COLUMNS: CsvColumn<KpiRow>[] = [
     { header: 'Metric', value: r => r.metric },
@@ -280,17 +280,17 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
         <div className="relative z-10 grid gap-8 lg:grid-cols-[1.4fr_1fr] lg:items-center">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/70">
-              {stay.mode === 'night' ? (stay.isTonight ? 'Tonight’s market' : 'Selected night') : 'Selected range'} · {stay.label}
+              {stay.mode === 'night' ? (stay.isTonight ? 'Tonight' : 'Chosen night') : 'Chosen dates'} · {stay.label}
             </p>
             <h2 id="tonight-hero" className="mt-3 text-2xl font-extrabold leading-tight sm:text-3xl">
               {summary.compared > 0 ? (
-                <>Housr is the cheapest on <span className="text-[#7FE3D9]">{summary.counts.cheapest}</span> of {summary.compared} comparable properties</>
+                <>Housr is the cheapest place to book for <span className="text-[#7FE3D9]">{summary.counts.cheapest}</span> of {summary.compared} properties</>
               ) : (
-                <>Tracking {rows.length} {rows.length === 1 ? 'property' : 'properties'} — waiting for competitor prices to compare</>
+                <>Watching {rows.length} {rows.length === 1 ? 'property' : 'properties'}. Waiting for prices from other sites to compare.</>
               )}
             </h2>
             <p className="mt-3 max-w-xl text-sm text-white/75">
-              Final prices after discounts and taxes, compared with the lowest available price on MakeMyTrip or Goibibo for the same one-night stay.
+              Prices are for one night and include discounts and taxes. We compare our price with the cheapest price on MakeMyTrip or Goibibo.
             </p>
           </div>
           <dl className="grid grid-cols-2 gap-3">
@@ -339,10 +339,10 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
       {/* KPI TILES */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Price position summary">
         {[
-          { key: 'cheapest', icon: Crown, label: 'Housr cheapest', value: summary.counts.cheapest, hint: 'Housr ≤ lowest OTA', tint: 'var(--brand-mint)', color: 'var(--brand-teal)' },
-          { key: 'close', icon: Scale, label: 'Within 5%', value: summary.counts.close, hint: 'Small premium over market', tint: 'var(--brand-lilac)', color: 'var(--brand-purple)' },
-          { key: 'above', icon: ArrowUpRight, label: 'Above market', value: summary.counts.above, hint: 'More than 5% over lowest OTA', tint: 'var(--brand-blush)', color: 'var(--brand-coral)' },
-          { key: 'sold', icon: Ban, label: 'Sold-out listings', value: summary.soldOut, hint: `${summary.pairs} listings captured`, tint: 'var(--neutral-bg)', color: 'var(--text-secondary)' }
+          { key: 'cheapest', icon: Crown, label: 'We are cheapest', value: summary.counts.cheapest, hint: 'Our price is the lowest', tint: 'var(--brand-mint)', color: 'var(--brand-teal)' },
+          { key: 'close', icon: Scale, label: 'About the same', value: summary.counts.close, hint: 'At most 5% more than the cheapest', tint: 'var(--brand-lilac)', color: 'var(--brand-purple)' },
+          { key: 'above', icon: ArrowUpRight, label: 'We cost more', value: summary.counts.above, hint: 'More than 5% above the cheapest', tint: 'var(--brand-blush)', color: 'var(--brand-coral)' },
+          { key: 'sold', icon: Ban, label: 'Sold out', value: summary.soldOut, hint: `out of ${summary.pairs} prices checked`, tint: 'var(--neutral-bg)', color: 'var(--text-secondary)' }
         ].map(tile => {
           const Icon = tile.icon;
           const filterable = tile.key !== 'sold';
@@ -364,7 +364,7 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
                 </span>
               </div>
               <p className="mt-2 text-kpi font-extrabold tabular-nums text-ink-primary">{tile.value}</p>
-              <p className="mt-1 text-xs text-ink-muted">{tile.hint}{filterable ? ' · click to filter board' : ''}</p>
+              <p className="mt-1 text-xs text-ink-muted">{tile.hint}{filterable ? ' · click to show only these' : ''}</p>
             </button>
           );
         })}
@@ -375,7 +375,7 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
         <div className="lift rounded-lg border border-line bg-surface-1 p-5 shadow-sm xl:col-span-2">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
             <div>
-              <h3 className="text-md font-bold text-ink-primary panel-title">Final price by property</h3>
+              <h3 className="text-md font-bold text-ink-primary panel-title">Price of each property</h3>
               <p className="text-xs text-ink-muted">{stay.label} · available listings only</p>
             </div>
             <div className="flex gap-3 text-xs text-ink-secondary">
@@ -383,7 +383,7 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
             </div>
           </div>
           {barData.length === 0 ? (
-            <p className="state">No available prices to chart for this selection.</p>
+            <p className="state">No prices to show for these dates.</p>
           ) : (
             <div style={{ height: Math.max(280, barData.length * 34) }}>
               <ResponsiveContainer width="100%" height="100%">
@@ -402,8 +402,8 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
         </div>
 
         <div className="lift rounded-lg border border-line bg-surface-1 p-5 shadow-sm">
-          <h3 className="text-md font-bold text-ink-primary panel-title">Housr price position</h3>
-          <p className="text-xs text-ink-muted">Share of properties by gap to the lowest OTA</p>
+          <h3 className="text-md font-bold text-ink-primary panel-title">Cheaper or dearer?</h3>
+          <p className="text-xs text-ink-muted">How many of our properties are cheaper, about the same, or dearer</p>
           {donutData.length === 0 ? (
             <p className="state">No properties yet.</p>
           ) : (
@@ -428,8 +428,8 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
         <div className="lift rounded-lg border border-line bg-surface-1 p-5 shadow-sm xl:col-span-3">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
             <div>
-              <h3 className="text-md font-bold text-ink-primary panel-title">Average final price by stay night</h3>
-              <p className="text-xs text-ink-muted">Last {TREND_NIGHTS} nights · average across properties with an available price</p>
+              <h3 className="text-md font-bold text-ink-primary panel-title">Average price, night by night</h3>
+              <p className="text-xs text-ink-muted">Last {TREND_NIGHTS} nights · only properties that had a price</p>
             </div>
           </div>
           {!trendHasData ? (
@@ -458,9 +458,9 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
       <section aria-labelledby="board-heading" className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h3 id="board-heading" className="text-lg font-bold text-ink-primary panel-title">Property board</h3>
+            <h3 id="board-heading" className="text-lg font-bold text-ink-primary panel-title">All properties</h3>
             <p className="text-xs text-ink-muted">
-              {board.length} of {rows.length} properties · biggest Housr premium first · open any listing directly
+              {board.length} of {rows.length} properties · most expensive first · click ↗ to open the listing
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -496,9 +496,9 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
                   </div>
                   </div>
                   <span className="badge shrink-0" data-tone={position === 'cheapest' ? 'success' : position === 'above' ? 'danger' : position === 'close' ? 'info' : 'neutral'}>
-                    {position === 'na' ? 'No comparison' : gap !== null && gap <= 0
+                    {position === 'na' ? 'Can’t compare' : gap !== null && gap <= 0
                       ? <><ArrowDownRight aria-hidden="true" size={12} /> {formatINR(Math.abs(gap))} cheaper</>
-                      : <><ArrowUpRight aria-hidden="true" size={12} /> {formatINR(gap ?? 0)} ({((gapPct ?? 0) * 100).toFixed(0)}%)</>}
+                      : <><ArrowUpRight aria-hidden="true" size={12} /> {formatINR(gap ?? 0)} more ({((gapPct ?? 0) * 100).toFixed(0)}%)</>}
                   </span>
                 </div>
                 <ul className="mt-4 space-y-2">
@@ -510,18 +510,18 @@ export function TonightInsights({ records, allRecords, properties }: TonightInsi
                       <li key={ota} className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 transition-colors ${isLowest ? 'bg-[var(--brand-mint)]' : 'bg-[var(--bg-hover)]'}`}>
                         <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink-secondary">
                           <span className="ota-dot" data-ota={ota} />{OTA_LABEL[ota]}
-                          {isLowest && <span className="rounded-full bg-[var(--brand-teal)] px-1.5 text-[10px] font-bold text-white">LOWEST</span>}
+                          {isLowest && <span className="rounded-full bg-[var(--brand-teal)] px-1.5 text-[10px] font-bold text-white">CHEAPEST</span>}
                         </span>
                         <span className="flex items-center gap-2">
                           <span className="text-sm font-bold tabular-nums text-ink-primary">
-                            {price !== null ? formatINR(price) : status === 'sold_out' ? 'Sold out' : record ? 'No price' : 'Not captured'}
+                            {price !== null ? formatINR(price) : status === 'sold_out' ? 'Sold out' : record ? 'No price' : 'Not checked'}
                           </span>
                           {url ? (
                             <a href={url} target="_blank" rel="noopener noreferrer" className="icon-btn h-7 w-7" aria-label={`Open ${row.property} on ${OTA_LABEL[ota]}`} title={`Open on ${OTA_LABEL[ota]}`}>
                               <ExternalLink aria-hidden="true" size={14} />
                             </a>
                           ) : (
-                            <span className="h-7 w-7" title="No link saved — add it in Property Management" aria-hidden="true" />
+                            <span className="h-7 w-7" title="No link saved. Add it in More → Properties & links" aria-hidden="true" />
                           )}
                         </span>
                       </li>

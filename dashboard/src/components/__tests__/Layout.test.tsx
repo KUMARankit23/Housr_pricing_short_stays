@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Sidebar } from '../layout/Sidebar';
+import { TabBar } from '../layout/TabBar';
+import { CityFilter } from '../layout/CityFilter';
 import { Header } from '../layout/Header';
 import { PageIntro } from '../layout/PageIntro';
-import { PAGES } from '../../lib/pageMeta';
+import { MORE_PAGES, PAGES } from '../../lib/pageMeta';
+import { StayDateProvider } from '../../hooks/useStayDate';
+import { useStayDate } from '../../hooks/stayDateContext';
+import { freezeDate } from '../../test/fixtures';
 import { Loader } from '../auth/Loader';
 import { KPICard } from '../cards/KPICard';
 import { DownloadButton, DownloadMenu } from '../ui/DownloadButton';
@@ -23,63 +27,76 @@ function FilterProbe() {
   return <output data-testid="probe">{selected ? `${selected.name}|${selected.city}` : 'none'}</output>;
 }
 
-describe('Sidebar', () => {
-  it('opens the mobile drawer, traps focus, closes on Escape and restores focus', async () => {
+/** City, property and night, for the city filter and Home tests. */
+function StateProbe() {
+  const { selected, city, matches } = usePropertyFilter();
+  const stay = useStayDate();
+  return (
+    <output data-testid="state">
+      {`${city ?? 'all'}|${selected?.name ?? 'none'}|${stay.night}|${matches('Housr Wakad', 'Pune') ? 'wakad' : '-'}|${matches('Housr Sector 42', 'Gurgaon') ? 'sector42' : '-'}`}
+    </output>
+  );
+}
+
+describe('TabBar', () => {
+  it('shows three big tabs and marks the open one', async () => {
     const user = userEvent.setup();
     const onPageChange = vi.fn();
-    render(<Sidebar currentPage="overview" onPageChange={onPageChange} />);
-    const open = screen.getByRole('button', { name: 'Open navigation' });
-    await user.click(open);
-    const drawer = screen.getByRole('dialog', { name: 'Primary navigation' });
-    expect(open).toHaveAttribute('aria-expanded', 'true');
-    const links = within(drawer).getAllByRole('button').filter(b => b.hasAttribute('data-page-link'));
-    expect(links[0]).toHaveFocus();
-    // Shift+Tab from the first focusable wraps to the last
-    within(drawer).getAllByRole('button', { name: 'Close navigation' })[0].focus();
-    await user.tab({ shift: true });
-    expect(links[links.length - 1]).toHaveFocus();
-    await user.tab();
-    expect(within(drawer).getByRole('button', { name: 'Close navigation' })).toHaveFocus();
+    render(<TabBar currentPage="prices" onPageChange={onPageChange} />);
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    const tabs = within(nav).getAllByRole('button').filter(b => b.classList.contains('main-tab') && !b.hasAttribute('aria-haspopup'));
+    expect(tabs.map(t => t.textContent)).toEqual([
+      expect.stringContaining('Prices'), expect.stringContaining('Competitors'), expect.stringContaining('Reviews')
+    ]);
+    expect(tabs[0]).toHaveAttribute('aria-current', 'page');
+    expect(tabs[1]).not.toHaveAttribute('aria-current');
+    await user.click(tabs[2]);
+    expect(onPageChange).toHaveBeenCalledWith('reviews');
+  });
+
+  it('"More" opens a grouped menu: keyboard, choose a page, Escape and outside click close it', async () => {
+    const user = userEvent.setup();
+    const onPageChange = vi.fn();
+    render(<div><TabBar currentPage="prices" onPageChange={onPageChange} /><p>outside</p></div>);
+    const more = screen.getByRole('button', { name: /More/ });
+    expect(more).toHaveAttribute('aria-haspopup', 'menu');
+    await user.click(more);
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    const menu = screen.getByRole('menu', { name: 'More pages' });
+    expect(within(menu).getByRole('group', { name: 'Charts & analysis' })).toBeInTheDocument();
+    expect(within(menu).getByRole('group', { name: 'Data & setup' })).toBeInTheDocument();
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items.map(i => i.querySelector('.font-semibold')?.textContent)).toEqual(MORE_PAGES.map(id => PAGES[id].label));
+
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(open).toHaveFocus();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(more).toHaveFocus();
+
+    await user.click(more);
+    await user.click(screen.getByText('outside'));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+    await user.click(more);
+    await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Price charts/ }));
+    expect(onPageChange).toHaveBeenCalledWith('overview');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
-  it('navigates from the drawer and closes it', async () => {
-    const user = userEvent.setup();
-    const onPageChange = vi.fn();
-    render(<Sidebar currentPage="overview" onPageChange={onPageChange} />);
-    await user.click(screen.getByRole('button', { name: 'Open navigation' }));
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Ratings & Reviews' }));
-    expect(onPageChange).toHaveBeenCalledWith('ratings');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Open navigation' }));
-    await user.click(screen.getAllByRole('button', { name: 'Close navigation' })[0]);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-
-  it('collapses the desktop sidebar and remembers it', async () => {
-    const user = userEvent.setup();
-    const { unmount } = render(<Sidebar currentPage="pricing" onPageChange={() => undefined} />);
-    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
-    expect(window.localStorage.getItem('housr-sidebar-collapsed')).toBe('true');
-    unmount();
-    render(<Sidebar currentPage="pricing" onPageChange={() => undefined} />);
-    const expand = screen.getByRole('button', { name: 'Expand sidebar' });
-    expect(expand).toHaveAttribute('aria-expanded', 'false');
-    const nav = screen.getByRole('complementary', { name: 'Primary navigation' });
-    expect(within(nav).getByRole('button', { name: 'Property Pricing' })).toHaveAttribute('title', 'Property Pricing');
+  it('the More button names the open page when it is one of the More pages', () => {
+    render(<TabBar currentPage="logs" onPageChange={() => undefined} />);
+    expect(screen.getByRole('button', { name: /Data log/ })).toHaveAttribute('aria-haspopup', 'menu');
+    const tabs = screen.getAllByRole('button').filter(b => b.classList.contains('main-tab') && !b.hasAttribute('aria-haspopup'));
+    expect(tabs.every(t => !t.hasAttribute('aria-current'))).toBe(true);
   });
 });
 
 describe('Header', () => {
-  it('shows one h1, the role, and toggles the theme', async () => {
+  it('shows one h1 and toggles the theme', async () => {
     const user = userEvent.setup();
-    render(<Header title="Ratings & Reviews" eyebrow="Portfolio" userRole="admin" />);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Ratings & Reviews');
-    expect(screen.getByText('Portfolio')).toBeInTheDocument();
+    render(<Header title="Reviews" />);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Reviews');
     expect(screen.queryByRole('button', { name: /^Back to/ })).not.toBeInTheDocument();
-    expect(screen.getByText('Role: admin')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Home/ })).not.toBeInTheDocument();
     expect(document.documentElement.dataset.theme).toBe('light');
     await user.click(screen.getByRole('button', { name: 'Switch to dark theme' }));
     expect(document.documentElement.dataset.theme).toBe('dark');
@@ -94,7 +111,6 @@ describe('Header', () => {
     const user = userEvent.setup();
     const onSignOut = vi.fn();
     render(<Header title="Unknown" onSignOut={onSignOut} />);
-    expect(screen.getByText('Workspace')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(onSignOut).toHaveBeenCalled();
   });
@@ -104,7 +120,7 @@ describe('Header back and property search', () => {
   it('Back names the previous page and calls it', async () => {
     const user = userEvent.setup();
     const go = vi.fn();
-    render(<Header title="Comp Sets" eyebrow="Pricing" back={{ label: 'Overview', go }} />);
+    render(<Header title="Comp Sets" back={{ label: 'Overview', go }} />);
     await user.click(screen.getByRole('button', { name: 'Back to Overview' }));
     expect(go).toHaveBeenCalledTimes(1);
   });
@@ -173,15 +189,15 @@ describe('PropertyFilterBar', () => {
     window.sessionStorage.setItem('housr-property-filter', JSON.stringify({ name: 'Housr Wakad', city: 'Pune' }));
     const user = userEvent.setup();
     const onPageChange = vi.fn();
-    render(<PropertyFilterProvider><PropertyFilterBar currentPage="compsets" onPageChange={onPageChange} /><FilterProbe /></PropertyFilterProvider>);
+    render(<PropertyFilterProvider><PropertyFilterBar currentPage="comps" onPageChange={onPageChange} /><FilterProbe /></PropertyFilterProvider>);
     const bar = screen.getByRole('region', { name: 'Property filter' });
-    expect(bar).toHaveTextContent('Showing only');
+    expect(bar).toHaveTextContent('Only showing');
     expect(bar).toHaveTextContent('Housr Wakad · Pune');
     const pages = within(screen.getByRole('navigation', { name: 'Pages for Housr Wakad' })).getAllByRole('button');
-    expect(pages.map(b => b.textContent)).toEqual(['Overview', 'Property Pricing', 'Pricing Intelligence', 'Comp Sets', 'Historical Analytics', 'Ratings & Reviews', 'Property Management', 'Collection Logs']);
-    expect(screen.getByRole('button', { name: 'Comp Sets' })).toHaveAttribute('aria-current', 'page');
-    await user.click(screen.getByRole('button', { name: 'Ratings & Reviews' }));
-    expect(onPageChange).toHaveBeenCalledWith('ratings');
+    expect(pages.map(b => b.textContent)).toEqual(['Prices', 'Competitors', 'Reviews']);
+    expect(screen.getByRole('button', { name: 'Competitors' })).toHaveAttribute('aria-current', 'page');
+    await user.click(screen.getByRole('button', { name: 'Reviews' }));
+    expect(onPageChange).toHaveBeenCalledWith('reviews');
     await user.click(screen.getByRole('button', { name: 'Show all properties' }));
     expect(screen.queryByRole('region', { name: 'Property filter' })).not.toBeInTheDocument();
     expect(screen.getByTestId('probe')).toHaveTextContent('none');
@@ -189,11 +205,11 @@ describe('PropertyFilterBar', () => {
 });
 
 describe('PageIntro', () => {
-  it('shows the banner and expands the key takeaways', async () => {
+  it('shows the banner and expands "How to read this page"', async () => {
     const user = userEvent.setup();
     render(<PageIntro page={PAGES.compsets} />);
-    expect(screen.getByText(/how each Housr property is priced/)).toBeInTheDocument();
-    const toggle = screen.getByRole('button', { name: /Key takeaways/ });
+    expect(screen.getByText(/are we cheaper or more expensive/)).toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: /How to read this page/ });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
     await user.click(toggle);
@@ -283,5 +299,71 @@ describe('KPICard and DownloadButton', () => {
   it('DownloadMenu is disabled when every item is', () => {
     render(<DownloadMenu items={[{ label: 'A', onSelect: () => 0, disabled: true }]} />);
     expect(screen.getByRole('button', { name: /Download CSV/ })).toBeDisabled();
+  });
+});
+
+describe('Home button', () => {
+  it('goes home and starts over: all cities, all properties, tonight', async () => {
+    freezeDate();
+    window.sessionStorage.setItem('housr-property-filter', JSON.stringify({ name: 'Housr Wakad', city: 'Pune' }));
+    window.sessionStorage.setItem('housr-city-filter', 'Pune');
+    const user = userEvent.setup();
+    const onHome = vi.fn();
+    function Shift() {
+      const stay = useStayDate();
+      return <button type="button" onClick={() => stay.shiftNight(-2)}>earlier</button>;
+    }
+    render(
+      <StayDateProvider><PropertyFilterProvider>
+        <Header title="Reviews" onHome={onHome} /><Shift /><StateProbe />
+      </PropertyFilterProvider></StayDateProvider>
+    );
+    await user.click(screen.getByRole('button', { name: 'earlier' }));
+    expect(screen.getByTestId('state')).toHaveTextContent('Pune|Housr Wakad|2026-12-06|wakad|-');
+
+    await user.click(screen.getByRole('button', { name: /^Home/ }));
+    expect(onHome).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('state')).toHaveTextContent('all|none|2026-12-08|wakad|sector42');
+
+    // The logo goes home too
+    await user.click(screen.getByRole('button', { name: 'Housr home' }));
+    expect(onHome).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('CityFilter', () => {
+  it('lists the cities with how many properties each has, and narrows every page to one', async () => {
+    window.sessionStorage.clear();
+    const user = userEvent.setup();
+    render(<StayDateProvider><PropertyFilterProvider><CityFilter /><StateProbe /></PropertyFilterProvider></StayDateProvider>);
+    const group = screen.getByRole('group', { name: 'Choose a city' });
+    expect(within(group).getAllByRole('button').map(b => b.textContent)).toEqual([
+      'All cities 15', 'Bangalore 2', 'Gurugram 7', 'Hyderabad 4', 'Pune 1', 'Vizag 1'
+    ]);
+    expect(within(group).getByRole('button', { name: /All cities/ })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(within(group).getByRole('button', { name: /Gurugram/ }));
+    expect(within(group).getByRole('button', { name: /Gurugram/ })).toHaveAttribute('aria-pressed', 'true');
+    // "Gurgaon" in the sheet is the same city as "Gurugram"
+    expect(screen.getByTestId('state')).toHaveTextContent(/^Gurugram\|none\|.*\|-\|sector42$/);
+    expect(window.sessionStorage.getItem('housr-city-filter')).toBe('Gurugram');
+
+    // Clicking the chosen city again shows all cities
+    await user.click(within(group).getByRole('button', { name: /Gurugram/ }));
+    expect(screen.getByTestId('state')).toHaveTextContent(/^all\|none\|.*\|wakad\|sector42$/);
+  });
+
+  it('a property from another city switches the city; a city clears a property elsewhere', async () => {
+    window.sessionStorage.setItem('housr-city-filter', 'Gurugram');
+    const user = userEvent.setup();
+    function Pick() {
+      const f = usePropertyFilter();
+      return <button type="button" onClick={() => f.select({ name: 'Housr Wakad', city: 'Pune' })}>pick wakad</button>;
+    }
+    render(<StayDateProvider><PropertyFilterProvider><CityFilter /><Pick /><StateProbe /></PropertyFilterProvider></StayDateProvider>);
+    await user.click(screen.getByRole('button', { name: 'pick wakad' }));
+    expect(screen.getByTestId('state')).toHaveTextContent(/^Pune\|Housr Wakad\|/);
+    await user.click(screen.getByRole('button', { name: /Hyderabad/ }));
+    expect(screen.getByTestId('state')).toHaveTextContent(/^Hyderabad\|none\|/);
   });
 });

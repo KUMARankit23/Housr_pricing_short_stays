@@ -8,6 +8,12 @@ interface StayDateBarProps {
   loading?: boolean;
   /** Always show the date-range view (history pages) without changing the shared mode. */
   forceRange?: boolean;
+  /** Always one night: no "Many nights" switch (the simple tabs). */
+  nightOnly?: boolean;
+  /** 'day' for things saved per day rather than per stay night (guest stars). */
+  kind?: 'night' | 'day';
+  /** What the counts are about, e.g. "price" → "12 prices saved". */
+  noun?: string;
 }
 
 const STRIP_DAYS = 14;
@@ -16,10 +22,13 @@ const STRIP_DAYS = 14;
  * Global stay-date selector. One-night stays: check-in D, check-out D+1.
  * Defaults to tonight (IST); arrows step a night; "Date range" shows history.
  */
-export function StayDateBar({ records, loading, forceRange = false }: StayDateBarProps) {
+export function StayDateBar({ records, loading, forceRange = false, nightOnly = false, kind = 'night', noun = 'price' }: StayDateBarProps) {
   const stay = useStayDate();
-  const mode = forceRange ? 'range' : stay.mode;
-  const label = mode === 'night' ? stay.label : `${formatShortDay(stay.from)} – ${formatShortDay(stay.to)}`;
+  const mode = forceRange ? 'range' : nightOnly ? 'night' : stay.mode;
+  const unit = kind === 'day' ? 'day' : 'night';
+  const label = mode === 'night'
+    ? (kind === 'day' ? formatDay(stay.night) : stay.label)
+    : `${formatShortDay(stay.from)} – ${formatShortDay(stay.to)}`;
   const days = useMemo(() => availableStayDays(records), [records]);
   const daySet = useMemo(() => new Set(days), [days]);
   const counts = useMemo(() => {
@@ -43,7 +52,7 @@ export function StayDateBar({ records, loading, forceRange = false }: StayDateBa
 
   return (
     <section
-      aria-label="Stay date"
+      aria-label={kind === 'day' ? 'Day' : 'Stay date'}
       className="rise rounded-lg border border-line bg-surface-1 shadow-sm"
     >
       <div className="brand-bar rounded-b-none" aria-hidden="true" />
@@ -54,7 +63,7 @@ export function StayDateBar({ records, loading, forceRange = false }: StayDateBa
           </div>
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-muted">
-              {mode === 'night' ? 'One-night stay' : 'Check-ins between'}
+              {mode === 'night' ? `Pick a ${unit}` : 'Nights from … to …'}
               {relative && (
                 <span className="ml-2 rounded-full bg-[var(--brand-coral)] px-2 py-0.5 text-[10px] font-bold tracking-wider text-white">
                   {relative}
@@ -66,30 +75,30 @@ export function StayDateBar({ records, loading, forceRange = false }: StayDateBa
             </p>
             <p className="mt-0.5 text-xs text-ink-secondary">
               {loading
-                ? 'Loading prices…'
+                ? 'Loading…'
                 : selectedCount > 0
-                  ? `${selectedCount} price ${selectedCount === 1 ? 'capture' : 'captures'} for ${mode === 'night' ? 'this night' : 'this range'}`
-                  : 'No prices collected yet for this selection'}
+                  ? `${selectedCount} ${noun}${selectedCount === 1 ? '' : 's'} saved for ${mode === 'night' ? `this ${unit}` : 'these nights'}`
+                  : `Nothing saved for ${mode === 'night' ? `this ${unit}` : 'these nights'} yet`}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!forceRange && <div className="flex items-center rounded-full border border-line bg-surface-1 p-1" role="group" aria-label="View mode">
+          {!forceRange && !nightOnly && <div className="flex items-center rounded-full border border-line bg-surface-1 p-1" role="group" aria-label="View mode">
             <button type="button" className="chip border-0" aria-pressed={mode === 'night'} onClick={() => stay.setMode('night')}>
               <MoonStar aria-hidden="true" size={14} /> One night
             </button>
             <button type="button" className="chip border-0" aria-pressed={mode === 'range'} onClick={() => stay.setMode('range')}>
-              <CalendarDays aria-hidden="true" size={14} /> Date range
+              <CalendarDays aria-hidden="true" size={14} /> Many nights
             </button>
           </div>}
 
           {mode === 'night' ? (
             <div className="flex items-center gap-1">
-              <button type="button" className="icon-btn border border-line" onClick={() => stay.shiftNight(-1)} aria-label="Previous night" title="Previous night">
+              <button type="button" className="icon-btn border border-line" onClick={() => stay.shiftNight(-1)} aria-label={`${unit === 'day' ? 'Day' : 'Night'} before`} title={`${unit === 'day' ? 'Day' : 'Night'} before`}>
                 <ChevronLeft aria-hidden="true" size={18} />
               </button>
-              <label className="sr-only" htmlFor="stay-night">Check-in date</label>
+              <label className="sr-only" htmlFor="stay-night">{unit === 'day' ? 'Day' : 'Check-in date'}</label>
               <input
                 id="stay-night"
                 type="date"
@@ -97,12 +106,12 @@ export function StayDateBar({ records, loading, forceRange = false }: StayDateBa
                 value={stay.night}
                 onChange={event => stay.setNight(event.target.value)}
               />
-              <button type="button" className="icon-btn border border-line" onClick={() => stay.shiftNight(1)} aria-label="Next night" title="Next night">
+              <button type="button" className="icon-btn border border-line" onClick={() => stay.shiftNight(1)} aria-label={`${unit === 'day' ? 'Day' : 'Night'} after`} title={`${unit === 'day' ? 'Day' : 'Night'} after`}>
                 <ChevronRight aria-hidden="true" size={18} />
               </button>
               {!stay.isTonight && (
                 <button type="button" className="btn btn-primary btn-sm" onClick={stay.goTonight}>
-                  Tonight
+                  {unit === 'day' ? 'Today' : 'Tonight'}
                 </button>
               )}
             </div>
@@ -119,7 +128,7 @@ export function StayDateBar({ records, loading, forceRange = false }: StayDateBa
                 <button key={span} type="button" className="chip"
                   aria-pressed={stay.to === stay.today && stay.from === addDays(stay.today, -(span - 1))}
                   onClick={() => stay.setRange(addDays(stay.today, -(span - 1)), stay.today, forceRange)}>
-                  {span}d
+                  {span} days
                 </button>
               ))}
             </div>
@@ -129,7 +138,7 @@ export function StayDateBar({ records, loading, forceRange = false }: StayDateBa
 
       {mode === 'night' && (
         <div className="flex items-center gap-3 border-t border-line px-4 py-3 sm:px-5">
-          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1" role="list" aria-label="Recent nights">
+          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1" role="list" aria-label={unit === 'day' ? 'Recent days' : 'Recent nights'}>
             {strip.map(day => {
               const has = daySet.has(day);
               const selected = day === stay.night;
@@ -138,7 +147,7 @@ export function StayDateBar({ records, loading, forceRange = false }: StayDateBa
                   <button
                     type="button"
                     onClick={() => stay.setNight(day)}
-                    title={`${formatStayNight(day)} · ${has ? `${counts.get(day)} captures` : 'no data'}`}
+                    title={`${unit === 'day' ? formatDay(day) : formatStayNight(day)} · ${has ? `${counts.get(day)} ${noun}s saved` : 'nothing saved'}`}
                     aria-current={selected ? 'date' : undefined}
                     className={`group flex min-w-[58px] flex-col items-center rounded-xl border px-2 py-1.5 text-center transition-all duration-150 hover:-translate-y-0.5 ${
                       selected
@@ -159,7 +168,7 @@ export function StayDateBar({ records, loading, forceRange = false }: StayDateBa
           </div>
           {latest && selectedCount === 0 && !loading && (
             <button type="button" className="btn btn-secondary btn-sm shrink-0" onClick={() => stay.setNight(latest)}>
-              <Sparkles aria-hidden="true" size={14} /> Latest: {formatShortDay(latest)}
+              <Sparkles aria-hidden="true" size={14} /> Newest: {formatShortDay(latest)}
             </button>
           )}
         </div>
@@ -183,15 +192,15 @@ export function NoStayData({ records, what = 'prices' }: NoStayDataProps) {
       <div className="grid h-14 w-14 place-items-center rounded-2xl bg-[var(--brand-lilac)] text-[var(--brand-purple)]">
         <MoonStar aria-hidden="true" size={26} />
       </div>
-      <p className="state-title">No {what} collected for {stay.label}</p>
+      <p className="state-title">No {what} saved for {stay.label}</p>
       <p className="max-w-md text-sm">
         {stay.isTonight
-          ? 'Tonight’s prices will appear here as soon as the extension captures them.'
-          : 'Pick another night, or switch to a date range to browse history.'}
+          ? 'Tonight’s prices show up here as soon as they are checked.'
+          : 'Pick another night above.'}
       </p>
       {latest && (
         <button type="button" className="btn btn-primary" onClick={() => stay.setNight(latest)}>
-          Show latest night with data · {formatStayNight(latest)}
+          Show the newest night with prices · {formatStayNight(latest)}
         </button>
       )}
     </div>

@@ -11,6 +11,12 @@ export interface PropertyFilterValue {
   selected: PropertyRef | null;
   select: (property: PropertyRef) => void;
   clear: () => void;
+  /** The city every page is narrowed to (see lib/portfolio CITIES), or null for all cities. */
+  city: string | null;
+  /** Choose a city (null = all). Clears a chosen property that is in another city. */
+  setCity: (city: string | null) => void;
+  /** True when a property or a city is chosen. */
+  active: boolean;
   /** True when a row for this property/city should be shown (always true with no filter). */
   matches: (name: string | null | undefined, city?: string | null) => boolean;
 }
@@ -29,6 +35,9 @@ const NO_FILTER: PropertyFilterValue = {
   selected: null,
   select: () => undefined,
   clear: () => undefined,
+  city: null,
+  setCity: () => undefined,
+  active: false,
   matches: () => true
 };
 

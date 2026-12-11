@@ -4,17 +4,9 @@ import userEvent from '@testing-library/user-event';
 import App from '../App';
 import { freezeDate, standardApi } from '../test/fixtures';
 import { callsTo, mockApi } from '../test/api';
+import { MAIN_TABS, MORE_PAGES, PAGES, type PageId } from '../lib/pageMeta';
 
-const pageTitles: Array<[string, string]> = [
-  ['Overview', 'Dashboard Overview'],
-  ['Property Pricing', 'Property Pricing'],
-  ['Property Management', 'Property Management'],
-  ['Historical Analytics', 'Historical Analytics'],
-  ['Pricing Intelligence', 'Pricing Intelligence'],
-  ['Ratings & Reviews', 'Ratings & Reviews'],
-  ['Collection Logs', 'Collection Logs'],
-  ['Settings', 'Settings & Configuration']
-];
+const title = (id: PageId) => PAGES[id].title;
 
 function setup(api: Record<string, unknown> = standardApi()) {
   freezeDate();
@@ -36,10 +28,10 @@ describe('App authentication states', () => {
     expect(screen.getByText('The server is not set up yet. Ask the admin to check the backend settings.')).toBeInTheDocument();
     mockApi(standardApi());
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Prices' })).toBeInTheDocument();
   });
 
-  it('signs in with ID and password in one step and lands on the overview', async () => {
+  it('signs in with ID and password in one step and lands on the Prices tab (home)', async () => {
     let authed = false;
     const user = setup({
       ...standardApi(),
@@ -50,8 +42,8 @@ describe('App authentication states', () => {
     await user.type(screen.getByLabelText('Password'), 'pw');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(screen.queryByText(/authenticator/i)).not.toBeInTheDocument();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard Overview' })).toBeInTheDocument();
-    expect(window.location.hash).toBe('#overview');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Prices' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#prices');
   });
 
   it('returns to sign-in when a data call gets 401 (expired session)', async () => {
@@ -77,14 +69,13 @@ describe('App authentication states', () => {
   });
 });
 
-describe('App property search (global property filter)', () => {
+describe('App global filters (property search and city)', () => {
   it('narrows every page to the chosen property until cleared', async () => {
     window.sessionStorage.removeItem('housr-property-filter');
     const user = setup();
     const main = () => screen.getByRole('main');
-    const board = await screen.findByRole('region', { name: 'Price-gap leaderboard' });
-    await waitFor(() => expect(board).toHaveTextContent('Housr Banjara'));
-    expect(board).toHaveTextContent('Housr Koramangala');
+    await waitFor(() => expect(main()).toHaveTextContent('Housr Banjara'));
+    expect(main()).toHaveTextContent('Housr Koramangala');
 
     await user.click(screen.getByRole('button', { name: 'Search properties' }));
     await user.type(screen.getByRole('combobox', { name: 'Search properties' }), 'kora');
@@ -93,58 +84,87 @@ describe('App property search (global property filter)', () => {
 
     const bar = screen.getByRole('region', { name: 'Property filter' });
     expect(bar).toHaveTextContent('Housr Koramangala · Bengaluru');
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Price-gap leaderboard' })).not.toHaveTextContent('Housr Banjara'));
-    expect(screen.getByRole('region', { name: 'Price-gap leaderboard' })).toHaveTextContent('Housr Koramangala');
+    await waitFor(() => expect(main()).not.toHaveTextContent('Housr Banjara'));
+    expect(main()).toHaveTextContent('Housr Koramangala');
 
-    // Every property page from the bar shows only Koramangala
-    const pages: Array<[string, boolean]> = [['Property Pricing', true], ['Collection Logs', true], ['Property Management', true], ['Pricing Intelligence', false], ['Historical Analytics', false], ['Ratings & Reviews', false]];
-    for (const [label, hasRows] of pages) {
+    // The three tabs from the bar, then pages under More (by link): only Koramangala
+    for (const label of ['Competitors', 'Reviews', 'Prices']) {
       await user.click(within(bar).getByRole('button', { name: label }));
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(label);
-      if (hasRows) await waitFor(() => expect(main()).toHaveTextContent('Housr Koramangala'));
-      else await new Promise(resolve => setTimeout(resolve, 50));
+      await new Promise(resolve => setTimeout(resolve, 50));
       expect(main()).not.toHaveTextContent('Housr Wakad');
       expect(main()).not.toHaveTextContent('Housr Banjara');
     }
+    for (const id of ['pricing', 'logs', 'management'] as PageId[]) {
+      window.location.hash = id;
+      await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title(id)));
+      await waitFor(() => expect(main()).toHaveTextContent('Housr Koramangala'));
+      expect(main()).not.toHaveTextContent('Housr Wakad');
+    }
 
     // Clearing brings everything back
-    await user.click(within(bar).getByRole('button', { name: 'Show all properties' }));
+    await user.click(within(screen.getByRole('region', { name: 'Property filter' })).getByRole('button', { name: 'Show all properties' }));
     expect(screen.queryByRole('region', { name: 'Property filter' })).not.toBeInTheDocument();
     await waitFor(() => expect(main()).toHaveTextContent('Housr Wakad'));
     window.sessionStorage.removeItem('housr-property-filter');
   });
+
+  it('the city filter narrows the tabs and the pages under More', async () => {
+    const user = setup();
+    const main = () => screen.getByRole('main');
+    await waitFor(() => expect(main()).toHaveTextContent('Housr Banjara'));
+    const cities = screen.getByRole('group', { name: 'Choose a city' });
+    await user.click(within(cities).getByRole('button', { name: /^Pune/ }));
+    await waitFor(() => expect(main()).not.toHaveTextContent('Housr Banjara'));
+    expect(main()).toHaveTextContent('Housr Wakad');
+    window.location.hash = 'pricing';
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title('pricing')));
+    await waitFor(() => expect(main()).toHaveTextContent('Housr Wakad'));
+    expect(main()).not.toHaveTextContent('Housr Koramangala');
+    await user.click(within(cities).getByRole('button', { name: /^All cities/ }));
+    await waitFor(() => expect(main()).toHaveTextContent('Housr Koramangala'));
+  });
 });
 
 describe('App navigation', () => {
-  it('navigates every page with exactly one h1 and syncs the hash', async () => {
+  it('opens every tab and every More page with exactly one h1 and syncs the hash', async () => {
     const user = setup();
-    await screen.findByRole('heading', { level: 1, name: 'Dashboard Overview' });
-    const nav = screen.getByRole('complementary', { name: 'Primary navigation' });
-    for (const [label, title] of pageTitles) {
-      await user.click(within(nav).getByRole('button', { name: label }));
+    await screen.findByRole('heading', { level: 1, name: 'Prices' });
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    const tabs = within(nav).getAllByRole('button').filter(b => b.classList.contains('main-tab') && !b.hasAttribute('aria-haspopup'));
+    for (const [i, id] of MAIN_TABS.entries()) {
+      await user.click(tabs[i]);
       expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title);
-      expect(within(nav).getByRole('button', { name: label })).toHaveAttribute('aria-current', 'page');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title(id));
+      expect(tabs[i]).toHaveAttribute('aria-current', 'page');
+      expect(window.location.hash).toBe(`#${id}`);
+    }
+    for (const id of MORE_PAGES) {
+      await user.click(within(nav).getByRole('button', { name: /More|^[^:]+$/, expanded: false }));
+      await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: new RegExp(`^${PAGES[id].label}`) }));
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title(id));
     }
     expect(window.location.hash).toBe('#settings');
   });
 
-  it('opens the page named in the hash, falls back to overview, follows hashchange', async () => {
+  it('opens the page named in the hash, falls back to Prices, follows hashchange', async () => {
     window.location.hash = 'ratings';
     setup();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Ratings & Reviews' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: title('ratings') })).toBeInTheDocument();
     window.location.hash = 'nope';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Dashboard Overview'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Prices'));
   });
 
-  it('goes to collection logs from "View all"', async () => {
+  it('goes to the data log from "View all" on Price charts', async () => {
+    window.location.hash = 'overview';
     const user = setup();
     await user.click(await screen.findByRole('button', { name: 'View all' }));
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Collection Logs');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title('logs'));
   });
 
-  it('opens the property drawer through the hash and closes it', async () => {
+  it('opens the property drawer on Price charts through the hash and closes it', async () => {
+    window.location.hash = 'overview';
     const user = setup();
     const leaderboard = await screen.findByRole('region', { name: 'Price-gap leaderboard' });
     await user.click(within(leaderboard).getByRole('button', { name: /Housr Banjara/ }));
@@ -153,35 +173,46 @@ describe('App navigation', () => {
     await waitFor(() => expect(window.location.hash).toBe('#overview'));
   });
 
-  it('Back returns to the previous page; a page opened directly goes back to the overview', async () => {
+  it('Back returns to the previous page; a page opened directly goes back to Prices', async () => {
     const user = setup();
-    await screen.findByRole('heading', { level: 1, name: 'Dashboard Overview' });
+    await screen.findByRole('heading', { level: 1, name: 'Prices' });
     expect(screen.queryByRole('button', { name: /^Back to/ })).not.toBeInTheDocument();
-    const nav = screen.getByRole('complementary', { name: 'Primary navigation' });
-    await user.click(within(nav).getByRole('button', { name: 'Comp Sets' }));
-    await user.click(within(nav).getByRole('button', { name: 'Ratings & Reviews' }));
-    await user.click(await screen.findByRole('button', { name: 'Back to Comp Sets' }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Comp Sets'));
-    await user.click(await screen.findByRole('button', { name: 'Back to Overview' }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Dashboard Overview'));
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    await user.click(within(nav).getByText('Competitors'));
+    await user.click(within(nav).getByText('Reviews'));
+    await user.click(await screen.findByRole('button', { name: 'Back to Competitors' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title('comps')));
+    await user.click(await screen.findByRole('button', { name: 'Back to Prices' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Prices'));
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Back to/ })).not.toBeInTheDocument());
   });
 
-  it('a page opened from a link has Back to the overview', async () => {
+  it('a page opened from a link has Back to Prices', async () => {
     window.location.hash = 'logs';
     const user = setup();
-    await user.click(await screen.findByRole('button', { name: 'Back to Overview' }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Dashboard Overview'));
-    expect(window.location.hash).toBe('#overview');
+    await user.click(await screen.findByRole('button', { name: 'Back to Prices' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Prices'));
+    expect(window.location.hash).toBe('#prices');
+  });
+
+  it('Home goes to the Prices tab from anywhere and clears the city', async () => {
+    window.location.hash = 'logs';
+    const user = setup();
+    await screen.findByRole('heading', { level: 1, name: title('logs') });
+    await user.click(within(screen.getByRole('group', { name: 'Choose a city' })).getByRole('button', { name: /^Pune/ }));
+    await user.click(screen.getByRole('button', { name: /^Home/ }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Prices'));
+    expect(window.location.hash).toBe('#prices');
+    expect(within(screen.getByRole('group', { name: 'Choose a city' })).getByRole('button', { name: /^All cities/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('reloads on refresh', async () => {
     const reload = vi.fn();
     const original = window.location;
-    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, reload, hash: '#overview' } });
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, reload, hash: '#prices' } });
     try {
       const user = setup();
-      await user.click(await screen.findByRole('button', { name: 'Refresh dashboard' }));
+      await user.click(await screen.findByRole('button', { name: 'Load the newest prices' }));
       expect(reload).toHaveBeenCalled();
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original });

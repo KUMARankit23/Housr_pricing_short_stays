@@ -1,0 +1,69 @@
+/**
+ * Small helpers for the three simple tabs (Prices, Competitors, Reviews).
+ * One night at a time; the newest saved price wins; "cheapest" ignores sold-out and missing prices.
+ */
+import type { PricingRecord } from '../types/pricing';
+import type { CompPrice } from './compAnalytics';
+import { captureMs } from './compAnalytics';
+import { addDays, checkinDay } from './stayDate';
+
+export type PriceCell =
+  | { kind: 'price'; amount: number }
+  | { kind: 'sold_out' }
+  | { kind: 'none' };
+
+const NONE: PriceCell = { kind: 'none' };
+
+const newer = (a: string, b: string) => (captureMs(a) ?? 0) > (captureMs(b) ?? 0);
+
+/** What one saved row says about the night: a price, sold out, or nothing usable. */
+export function cellOf(row: { final?: number | null; soldOut: boolean | string } | undefined): PriceCell {
+  if (!row) return NONE;
+  if (row.soldOut === true || row.soldOut === 'YES') return { kind: 'sold_out' };
+  return typeof row.final === 'number' && Number.isFinite(row.final) && row.final > 0 ? { kind: 'price', amount: row.final } : NONE;
+}
+
+/** Newest Housr-property row per "property|site" for one check-in night. */
+export function latestPropertyRows(records: PricingRecord[], night: string): Map<string, PricingRecord> {
+  const out = new Map<string, PricingRecord>();
+  for (const r of records) {
+    if (checkinDay(r.checkin) !== night) continue;
+    const key = `${r.property.trim().toLowerCase()}|${r.site}`;
+    const cur = out.get(key);
+    if (!cur || newer(r.capturedAt, cur.capturedAt)) out.set(key, r);
+  }
+  return out;
+}
+
+/** Newest competitor row per "compId|site" for one check-in night. */
+export function latestCompRows(prices: CompPrice[], night: string): Map<string, CompPrice> {
+  const out = new Map<string, CompPrice>();
+  for (const p of prices) {
+    if (checkinDay(p.checkin) !== night) continue;
+    const key = `${p.compId}|${p.site}`;
+    const cur = out.get(key);
+    if (!cur || newer(p.capturedAt, cur.capturedAt)) out.set(key, p);
+  }
+  return out;
+}
+
+/** The lowest price among the cells (null when none has a price). */
+export function cheapestOf(cells: PriceCell[]): number | null {
+  const amounts = cells.flatMap(c => (c.kind === 'price' ? [c.amount] : []));
+  return amounts.length ? Math.min(...amounts) : null;
+}
+
+/** The chosen night and the 6 nights before it, newest first. */
+export function lastNights(night: string, count = 7): string[] {
+  return Array.from({ length: count }, (_, i) => addDays(night, -i));
+}
+
+/** The newest point on or before `day` (for things saved per day, such as guest stars). */
+export function asOfDay<T extends { day: string; capturedAt: string }>(points: T[], day: string): T | undefined {
+  let best: T | undefined;
+  for (const p of points) {
+    if (p.day > day) continue;
+    if (!best || p.day > best.day || (p.day === best.day && newer(p.capturedAt, best.capturedAt))) best = p;
+  }
+  return best;
+}

@@ -30,7 +30,7 @@ export const PageIntro: React.FC<{ page: PageMeta }> = ({ page }) => {
 
   return (
     <div className="page-intro mx-auto w-full max-w-[1440px] space-y-4 px-4 pt-4 sm:px-6 sm:pt-6 lg:px-8">
-      <section className="takeaways" aria-label="Key takeaways">
+      <section className="takeaways" aria-label="How to read this page">
         <button
           type="button"
           aria-expanded={open}
@@ -39,9 +39,9 @@ export const PageIntro: React.FC<{ page: PageMeta }> = ({ page }) => {
           className="takeaways-toggle"
         >
           <Sparkles aria-hidden="true" size={16} className="shrink-0 text-[var(--brand-gold)]" />
-          <span className="font-bold text-ink-primary">Key takeaways</span>
+          <span className="font-bold text-ink-primary">How to read this page</span>
           <span className="truncate text-ink-secondary">— {page.label}</span>
-          <span className="ml-1 hidden text-xs text-ink-muted sm:inline">{open ? 'Click to collapse' : 'Click to expand'}</span>
+          <span className="ml-1 hidden text-xs text-ink-muted sm:inline">{open ? 'Click to hide' : 'Click to show'}</span>
           <ChevronDown aria-hidden="true" size={16} className={`ml-auto shrink-0 text-ink-muted transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
         {open && (
