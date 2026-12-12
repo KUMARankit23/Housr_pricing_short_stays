@@ -34,3 +34,8 @@ temp/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Scrapling collector (Python)
+collectors/scrapling/.venv/
+collectors/scrapling/output/
+__pycache__/

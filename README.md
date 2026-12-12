@@ -18,6 +18,7 @@ The dashboard puts it side by side: are we cheaper or dearer than the hotels aro
 2. [Repository layout](#repository-layout)
 3. [Tech stack](#tech-stack)
 4. [The Chrome extension](#the-chrome-extension)
+   - [Scrapling collector (our booking pages)](#scrapling-collector-our-booking-pages)
 5. [Google Apps Script and the sheets](#google-apps-script-and-the-sheets)
 6. [The backend API](#the-backend-api)
 7. [The dashboard](#the-dashboard)
@@ -64,6 +65,7 @@ The dashboard puts it side by side: are we cheaper or dearer than the hotels aro
 | Path | What it is |
 | --- | --- |
 | [`extension/`](extension) | Chrome extension (Manifest V3): run buttons, page loading, parsing, pacing, retries, saving |
+| [`collectors/scrapling/`](collectors/scrapling) | Python collector: our letsbook.me booking pages (price, taxes, total, sold out) with [Scrapling](https://github.com/D4Vinci/Scrapling), saved like the extension |
 | [`apps_script/`](apps_script) | `Code.gs`: the Google Apps Script web app over the spreadsheets, plus its tests |
 | [`backend/`](backend) | Express API: sign-in, validation, caching, rate limits, proxy to Apps Script |
 | [`dashboard/`](dashboard) | React + TypeScript + Vite app |
@@ -196,6 +198,29 @@ MakeMyTrip and Goibibo are one company. In our readings (3–12 Dec 2026) they s
 - whether the next run will use the normal or safe pace;
 - the last problem;
 - the list of failed pages.
+
+### Scrapling collector (our booking pages)
+
+[`collectors/scrapling/`](collectors/scrapling) reads each active property's **letsbook.me booking
+page** for a night and saves **room price, taxes, total with taxes or sold out** to the sheet,
+exactly as the extension saves a Housr-site reading (site `housr`, Raw + Summary), stamped with the
+time it was read. The dashboard shows it in the "Our site" column, and the extension then skips that
+page for the night. It uses the extension's own page rules: `tests/` runs the extension's
+JavaScript and the Python on the same real page samples and requires the same answer.
+
+- Only our letsbook.me pages. MakeMyTrip and Goibibo stay with the extension.
+- One browser for the run, 4–6 s between pages (about 3.5 min for 15 properties). If letsbook.me
+  blocks, the run stops.
+- Secrets from the environment or the backend `.env` (`--env-file`); never printed.
+
+```powershell
+cd collectors\scrapling
+py -3.12 -m venv .venv; .venv\Scripts\python -m pip install -r requirements.txt; .venv\Scripts\scrapling install
+.venv\Scripts\python run.py --env-file ..\..\backend\.env                      # tonight, saved
+.venv\Scripts\python run.py --checkin 2026-12-20 --dry-run --env-file ..\..\backend\.env
+```
+
+Details: [collectors/scrapling/README.md](collectors/scrapling/README.md).
 
 ---
 
@@ -352,6 +377,7 @@ npm test --prefix backend                         # API, security, chaos, cache,
 npm test --prefix dashboard                       # unit + component tests
 npm run lint --prefix dashboard && npm run typecheck --prefix dashboard
 npm run test:e2e --prefix dashboard               # end-to-end in a locally installed Chrome / Edge
+(cd collectors/scrapling && python -m unittest discover -s tests)   # Scrapling collector (needs node)
 ```
 
 At the last full run (12 Dec 2026):
@@ -363,7 +389,7 @@ At the last full run (12 Dec 2026):
 | Dashboard | 351 |
 | Apps Script | 5 test files |
 
-**CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, type checks, builds and the backend, dashboard, extension and Apps Script suites on every push and pull request. Details: [docs/TESTING.md](docs/TESTING.md).
+**CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, type checks, builds and the backend, dashboard, extension, Apps Script and Scrapling collector suites on every push and pull request. Details: [docs/TESTING.md](docs/TESTING.md).
 
 ---
 
