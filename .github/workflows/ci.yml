@@ -56,4 +56,4 @@ jobs:
       - name: Extension tests
         run: node --test extension/test/
       - name: Apps Script tests
-        run: node apps_script/test/logic.test.js && node apps_script/test/chaos.test.js && node apps_script/test/compsets.test.js && node apps_script/test/dedupe.test.js
+        run: node apps_script/test/logic.test.js && node apps_script/test/chaos.test.js && node apps_script/test/compsets.test.js && node apps_script/test/dedupe.test.js && node apps_script/test/roomAvailability.test.js

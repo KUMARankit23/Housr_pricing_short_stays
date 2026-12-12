@@ -1,67 +1,405 @@
 # Housr Pricing — Short Stays
 
-Daily price and review intelligence for Housr short-stay properties. It compares the
-Housr website (letsbook.me) with MakeMyTrip and Goibibo.
+Daily price, rating and room-availability intelligence for Housr's short-stay properties.
+
+Every day it collects:
+- **our prices** on Housr's own booking site (letsbook.me), MakeMyTrip and Goibibo;
+- **nearby competitors' prices** on MakeMyTrip, for each property's comp set;
+- **star ratings** from MakeMyTrip, Goibibo and Google;
+- **our rooms** for each night (total, available, sold and ARR), read from the SS Pricing & Availability sheet.
+
+The dashboard puts it side by side: are we cheaper or dearer than the hotels around each property, tonight and on any other night?
+
+---
+
+## Contents
+
+1. [How it fits together](#how-it-fits-together)
+2. [Repository layout](#repository-layout)
+3. [Tech stack](#tech-stack)
+4. [The Chrome extension](#the-chrome-extension)
+5. [Google Apps Script and the sheets](#google-apps-script-and-the-sheets)
+6. [The backend API](#the-backend-api)
+7. [The dashboard](#the-dashboard)
+8. [Daily workflow](#daily-workflow)
+9. [Run locally](#run-locally)
+10. [Tests and CI](#tests-and-ci)
+11. [Deployment](#deployment)
+12. [Configuration and secrets](#configuration-and-secrets)
+13. [Troubleshooting](#troubleshooting)
+14. [Further docs](#further-docs)
+
+---
+
+## How it fits together
 
 ```
-Chrome extension ──► Google Apps Script ──► Google Sheets
-   (captures prices      (stores rows)            │
-    and reviews)                                  ▼
-Browser ──/api──► Dashboard (Vercel) ──rewrite──► Backend (Vercel) ──► Apps Script
+                      ┌────────────────────────────── your laptop ───────────────────────────────┐
+                      │                                                                           │
+  letsbook.me ◄───────┤  Chrome extension "Housr Price Recorder" (Manifest V3)                    │
+  makemytrip.com ◄────┤   • opens each hotel page in a normal Chrome tab, reads price + stars    │
+  goibibo.com ◄───────┤   • Google Maps place page for each property's Google stars             │
+  google.com/maps ◄───┤   • runs only when you press a button; paces itself to avoid blocks     │
+                      │                         │ saves rows (HTTPS POST + token)                 │
+                      └─────────────────────────┼─────────────────────────────────────────────────┘
+                                                ▼
+                        Google Apps Script web app (apps_script/Code.gs)
+                          ├─ reads/writes the pricing spreadsheet (prices, comp sets, ratings)
+                          └─ reads the separate SS Pricing & Availability sheet (rooms; read-only)
+                                                ▲
+                                                │ server-to-server (token never leaves the server)
+  Browser ──/api──► Dashboard (Vercel, React) ──rewrite──► Backend (Vercel, Express)
+             sign-in cookie                       sign-in, validation, 60 s cache, rate limits
 ```
 
-| Folder | What it is |
+- The **extension** is the only part that visits MakeMyTrip, Goibibo, letsbook.me and Google. It runs on your computer, in your Chrome.
+- **Apps Script** is the data layer: one web app in front of Google Sheets.
+- The **backend** is the only thing that talks to Apps Script for the dashboard, so the Apps Script token never reaches a browser.
+- The **dashboard** is a static React app on Vercel. Its `/api/*` calls are forwarded to the backend on the same domain.
+
+---
+
+## Repository layout
+
+| Path | What it is |
 | --- | --- |
-| [`dashboard/`](dashboard) | React + TypeScript + Vite app. Shows tonight's prices, history, ratings and reviews, comp sets, property links and CSV exports. The header search (Ctrl/⌘ K) finds a property and filters every page to it until you choose *All properties*. |
-| [`backend/`](backend) | Express API. Handles sign-in (ID + password) and proxies to Apps Script. The Apps Script token never reaches the browser. |
-| [`extension/`](extension) | Chrome extension (Manifest V3). Captures prices and reviews when you press **▶ Run now** in its popup (no schedule). Failed pages are retried for up to 3 hours after you start. |
-| [`apps_script/`](apps_script) | `Code.gs`, the Google Apps Script web app that reads and writes the spreadsheet. |
-| [`docs/`](docs) | [Deployment](docs/DEPLOYMENT.md) and [testing](docs/TESTING.md) guides. |
+| [`extension/`](extension) | Chrome extension (Manifest V3): run buttons, page loading, parsing, pacing, retries, saving |
+| [`apps_script/`](apps_script) | `Code.gs`: the Google Apps Script web app over the spreadsheets, plus its tests |
+| [`backend/`](backend) | Express API: sign-in, validation, caching, rate limits, proxy to Apps Script |
+| [`dashboard/`](dashboard) | React + TypeScript + Vite app |
+| [`docs/`](docs) | [Deployment](docs/DEPLOYMENT.md), [testing](docs/TESTING.md) and [comp sets](docs/COMP_SETS.md) guides |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | CI: lint, type checks, builds and every test suite |
+| [`vercel.json`](vercel.json) | Vercel config for the dashboard project (build + `/api` proxy) |
+
+Inside each part:
+
+```
+extension/
+  manifest.json      permissions and host permissions
+  background.js      service worker: starts runs, drains the queue, opens tabs, saves, retries
+  auto_core.js       pure run logic: page lists, dates, parsing glue, Google matching, pacing policy
+  scheduler.js       lanes, gaps between pages, block pauses, what loads next
+  parse.js           reads price, taxes, sold-out and ratings from page text
+  popup.html/.js     manual capture popup;  popup_auto.js: run buttons and run status
+  properties.js      fallback property list
+  test/              unit tests, parser fixtures and a full service-worker simulator
+
+apps_script/
+  Code.gs            doGet (reads) and doPost (writes) actions
+  test/              logic, chaos, comp sets, duplicate-save and room-availability tests
+
+backend/
+  server.js / app.js routes, middleware, auth, cache
+  lib/               appsScript client, read cache, password hashing, tokens, validation
+  scripts/           auth-setup, import-compsets, watch-extension
+  test/              API, security, chaos, cache, comp sets, room availability, load tests
+
+dashboard/src/
+  pages/             Prices, Competitors, Reviews, Comp sets, Overview, Analytics, …
+  components/        layout, tables, charts, comp sets, the rooms band, star ratings, …
+  hooks/             data hooks (prices, comp sets, reviews, ratings, room availability, …)
+  lib/               pure logic (analytics, room parsing, ratings, dates, CSV, …)
+  services/          API client with shared requests and last-good-data cache
+```
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| **Data capture** | Chrome extension, Manifest V3; plain JavaScript; `chrome.tabs`, `chrome.scripting`, `chrome.storage`, `chrome.alarms` |
+| **Data store** | Google Sheets |
+| **Data API** | Google Apps Script web app (V8 runtime), token-protected |
+| **Backend** | Node.js ≥ 20, Express 4, `express-rate-limit`, `cookie-parser`, `cors`, `dotenv`; scrypt password hashing, signed session cookies |
+| **Dashboard** | React 19, TypeScript 5, Vite 8, Tailwind CSS 3, Recharts, lucide-react icons, Plus Jakarta Sans |
+| **Tests** | Node's built-in test runner (`node --test`), Vitest 5 + Testing Library + jsdom, Playwright-core for end-to-end |
+| **Lint / types** | oxlint, `tsc` |
+| **Hosting** | Vercel: two projects (dashboard and backend), auto-deploy from `main` |
+| **CI** | GitHub Actions |
+
+---
+
+## The Chrome extension
+
+**Housr Price Recorder.** Load it unpacked from `extension/`. It never runs by itself: you start each run from its popup.
+
+### Run buttons
+
+| Button | What it loads | Approx. time, sites rested | Within 3 h of a run |
+| --- | --- | --- | --- |
+| **▶ Everything** | Our prices, then half of the competitors | ~55 min | ~70 min |
+| **▶ Our prices** | Our properties on letsbook.me, MakeMyTrip and Goibibo | ~27 min | ~35 min |
+| **▶ Competitors** | Half of the comp sets, on MakeMyTrip only | ~27 min | ~36 min |
+| **▶ Google stars** | The Google Maps place page of each property | ~10 min | same |
+| **■ Stop run** | Ends the current run; nothing already saved is lost | | |
+
+**Recommended routine:** one **▶ Everything** run a day, plus **▶ Google stars** whenever you like (it doesn't touch MakeMyTrip or Goibibo).
+
+### What one run does
+
+1. **Builds the page list.**
+   - **Our properties first:** for each active property in `Property_Master`, its letsbook.me, MakeMyTrip and Goibibo links.
+   - **Then competitors:** the next half of the comp sets, on MakeMyTrip only.
+   - Competitors without a valid MakeMyTrip link are never loaded.
+2. **Chooses its pace.**
+   - **Normal pace:** used if no MakeMyTrip/Goibibo page was loaded in the last 3 hours. Pages start 30–45 s apart for both sites together.
+   - **Safe pace:** used otherwise. Pages start 40–60 s apart.
+   - letsbook.me and Google have their own, shorter gaps.
+3. **Loads one page at a time** in a background Chrome tab, for tonight → tomorrow (one night, IST).
+   - It adds the dates to the link and checks the page really shows them.
+   - It waits for the price block, then reads the price, taxes, sold-out state and star rating (`parse.js`).
+4. **Saves each result** to Apps Script immediately.
+   - A capture id prevents duplicate rows if a save is retried.
+   - Failed saves wait in an outbox and are retried.
+5. **Handles failures.** Failed pages are retried every 10 minutes (up to 6 times) for up to 4 hours after the run starts.
+6. **Moves the rotation on.** At the end, if most of this half's competitor pages were read, the next run takes the other half.
+
+### Avoiding blocks
+
+MakeMyTrip and Goibibo (one company, one bot protection) block traffic when too many pages come from one connection in a few hours. A block shows a blank "200-OK" page. The extension:
+- loads few pages per run: since 12 Dec 2026, about 85 MakeMyTrip/Goibibo pages for Everything, down from 212;
+- keeps a steady pace, with both sites sharing one queue;
+- on a block, **pauses both sites for 30 min, then 45 min**, switches to the safe pace and slows down;
+- **after the 3rd block in a run, stops loading MakeMyTrip/Goibibo** for that run. Our own pages are already done, because they're loaded first;
+- treats 3 "listing removed" pages in a row as a block, not as dead links.
+
+**Lesson from 11–12 Dec 2026:** several runs a day, plus manual searching from the same connection, led to blocks even after a night's rest. Run once a day.
+
+### Competitor rotation
+
+- The comp sets are split into **2 groups of about equal size** (by number of pages). Each run reads one group, so **every competitor is refreshed every second run**.
+- On the dashboard, a competitor not read for the chosen night shows its **last price, in grey, with its date**. It never gets the "Cheapest" tag.
+
+### Google stars
+
+- The extension opens each property's Google Maps place page and reads the star rating and review count (no Google API).
+- A place is saved only if its name or website says Housr and its name/address matches the property.
+- Five properties whose Google name differs are **pinned to their Google place id** in `auto_core.js` (`A.GOOGLE_PLACES`).
+- A Google "unusual traffic" page stops Google for that run immediately.
+
+### The popup shows
+
+- last run: saved, failed, pending retries;
+- whether the next run will use the normal or safe pace;
+- the last problem;
+- the list of failed pages.
+
+---
+
+## Google Apps Script and the sheets
+
+`apps_script/Code.gs` is deployed as a **web app**. Every call needs the token stored in the script property `TOKEN`.
+
+### Main pricing spreadsheet (the script's own)
+
+| Tab | Holds |
+| --- | --- |
+| `Property_Master` | Our properties: name, city, active flag, letsbook.me / MakeMyTrip / Goibibo links |
+| `Raw` / `Summary` | Every price capture of our properties / latest per property and site |
+| `Comp_Set` | Competitors: comp set, role, links, baseline rating, notes, active flag |
+| `Rate_Rules` | Per property: its comp set, room type, floor, ceiling, target index, max change |
+| `Comp_Raw` | Every competitor price capture (price, taxes, sold-out, rating) |
+| `Reviews` | Latest rating per property and site (MakeMyTrip, Goibibo, Google) |
+| `Rating_History` / `Review_Log` | Rating time series / every review seen |
+
+### Read actions (`doGet ?action=…`)
+
+`properties` · `pricing` · `trends` · `reviews` · `reviewLog` · `ratingHistory` · `compSets` · `compPricing` · `roomAvailability`
+
+### Write actions (`doPost {action: …}`)
+
+`saveCompPrice` · `saveReviews` · `addProperty` · `updateProperty` · `deleteProperty` · `removeProperty` · `addCompetitor` · `updateCompetitor` · `removeCompetitor` · `updateRateRule` · `importCompSets`
+
+All text written to the sheet is guarded against formula injection.
+
+### SS Pricing & Availability sheet (separate, read-only)
+
+- `roomAvailability` opens it by the script property **`SS_BOOKINGS_SHEET_ID`**. The id is never in code.
+- It returns three tables:
+
+| Tab | What is sent |
+| --- | --- |
+| `Daily Availability SS Rooms` | Rooms still available per property per night |
+| `Daily Booked` | **Rooms sold only.** The column under each date (Nights). Revenue columns never leave Google. |
+| `Daily ARR` | Average room rate per sold room per night |
+
+- City summary rows are dropped.
+- The dashboard works out **Total = available + sold**.
+
+**Deploying a change:** paste `Code.gs` into the editor, save, then **Deploy → Manage deployments → Edit → New version**. That keeps the web app URL the backend uses.
+
+---
+
+## The backend API
+
+An Express app (`backend/app.js`), deployed as the Vercel project `backend`. Every `/api` route except sign-in needs a valid session cookie.
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/api/health` | Status (public) |
+| POST | `/api/auth/login` · `/api/auth/logout` | Sign in (ID + password) / out |
+| GET | `/api/auth/me` | Current session |
+| GET | `/api/properties` · `/api/pricing` · `/api/trends` | Our properties and prices |
+| GET | `/api/reviews` · `/api/reviews/log` · `/api/ratings/history` | Ratings and reviews |
+| GET | `/api/comp-sets` · `/api/comp-pricing` | Competitors, rate rules, competitor prices |
+| GET | `/api/room-availability` | Available / sold / ARR tables from the bookings sheet |
+| POST, PUT, DELETE | `/api/properties[/:id]` | Manage properties |
+| POST, PUT, DELETE | `/api/comp-sets/competitors[/:id]`, PUT `/api/comp-sets/rules` | Manage comp sets |
+
+**Security**
+- scrypt-hashed password; HttpOnly signed session cookie with idle and absolute expiry.
+- Writes need a CSRF header and an allowed origin.
+- Rate limits on sign-in and writes.
+- Input validation on every query and body.
+- Upstream error details are never passed to the browser.
+
+**Speed**
+- Reads are cached for 60 s and can serve the last good answer if Apps Script is slow.
+- Writes clear the cache.
+
+---
+
+## The dashboard
+
+React + TypeScript + Vite, deployed as the Vercel project `dashboard`.
+
+| Tab | Shows |
+| --- | --- |
+| **Prices** | Tonight's price for each property on our site, MakeMyTrip and Goibibo; cheapest marked; star ratings by each name |
+| **Competitors** | Per property: the **rooms band** (Total · Available · Sold · ARR, "Sold out" at 0 available), then our price vs every competitor on MakeMyTrip and Goibibo; stars on every hotel |
+| **Reviews** (beta) | Star ratings per property and site, with history and guest comments |
+| **More →** | Overview, Pricing, Property management (links), Analytics, Pricing intelligence, Comp sets (analysis + management), Ratings, Collection logs, Settings |
+
+Across the app:
+- **Stay-date strip:** pick any night; every tab follows it.
+- **Property search** (Ctrl/⌘ K): filter everything to one property.
+- **"Last fetched" pill:** when the newest price was saved.
+- **Light/dark theme.**
+- **CSV exports.**
+- **Instant load** from the last data kept in the browser, then a fresh fetch.
+- The rooms band re-reads the bookings sheet every minute and when you return to the tab.
+
+---
+
+## Daily workflow
+
+1. **Morning (once a day)**
+   - In Chrome, open the extension and press **▶ Everything**.
+   - Keep Chrome open and the laptop awake until it finishes (~1 h).
+   - Optionally press **▶ Google stars** before or after.
+2. **During the run (optional):** watch it live from a terminal (see below), or in the popup.
+3. **On the dashboard:** check Prices, Competitors (rooms band and competitor prices) and Reviews.
+4. **Comp-set changes:** edit them in *More → Comp sets → Manage*, or import a full set with `backend/scripts/import-compsets.mjs` (see [docs/COMP_SETS.md](docs/COMP_SETS.md)).
+
+**Watch a run live from a terminal:**
+
+```bash
+# each price as it lands in the sheet, with progress and warnings
+node backend/scripts/watch-extension.mjs --every 15
+```
+
+---
 
 ## Run locally
 
-Needs Node.js 20.19 or newer.
+Needs **Node.js 20.19 or newer**.
 
 ```bash
 # 1. Backend
 cd backend
 npm install
 cp .env.example .env      # fill in APPS_SCRIPT_URL and APPS_SCRIPT_TOKEN
-npm run auth:setup        # choose the login ID and password
+npm run auth:setup        # choose the sign-in ID and password
 npm run dev               # http://localhost:3001
 
 # 2. Dashboard (second terminal)
 cd dashboard
 npm install
-npm run dev               # http://localhost:5177, /api is proxied to the backend
+npm run dev               # http://localhost:5177  (/api is proxied to the backend)
 ```
 
-### Chrome extension
+**Chrome extension**
 1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select `extension/`.
-2. In the extension's Settings, enter the Apps Script web app URL and token.
+2. In the extension's **Settings**, enter the Apps Script web app URL and token.
+3. After changing extension files, press **reload** on the extension. Never do this during a run.
 
-### Apps Script
-1. Paste `apps_script/Code.gs` into the Apps Script project bound to the spreadsheet.
-2. Set the script property `TOKEN`.
-3. Deploy as a web app. Redeploy after every change.
+**Apps Script**
+1. Paste `apps_script/Code.gs` into the Apps Script project bound to the pricing spreadsheet.
+2. Set the script properties `TOKEN` and, for the rooms band, `SS_BOOKINGS_SHEET_ID`.
+3. Deploy as a web app, and deploy a new version after every change.
 
-## Tests
+---
+
+## Tests and CI
 
 ```bash
-npm test --prefix backend          # API, security, chaos and cache tests
-npm test --prefix dashboard        # unit and component tests
-npm run test:e2e --prefix dashboard   # end-to-end in locally installed Chrome / Edge
-node --test extension/test/        # extension parsers, run logic and worker simulation
-node apps_script/test/logic.test.js && node apps_script/test/chaos.test.js
+node --test extension/test/                       # parsers, run logic, pacing, rotation, full worker simulation
+for f in apps_script/test/*.test.js; do node "$f"; done   # Apps Script actions on a fake SpreadsheetApp
+npm test --prefix backend                         # API, security, chaos, cache, comp sets, room availability
+npm test --prefix dashboard                       # unit + component tests
+npm run lint --prefix dashboard && npm run typecheck --prefix dashboard
+npm run test:e2e --prefix dashboard               # end-to-end in a locally installed Chrome / Edge
 ```
 
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, type checks, builds and all
-unit suites on every push and pull request. Results and coverage: [docs/TESTING.md](docs/TESTING.md).
+At the last full run (12 Dec 2026):
+
+| Suite | Tests |
+| --- | --- |
+| Extension | 174 |
+| Backend | 428 |
+| Dashboard | 351 |
+| Apps Script | 5 test files |
+
+**CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, type checks, builds and the backend, dashboard, extension and Apps Script suites on every push and pull request. Details: [docs/TESTING.md](docs/TESTING.md).
+
+---
+
+## Deployment
+
+| What | Where | How it updates |
+| --- | --- | --- |
+| Dashboard | Vercel project `dashboard` (repo root, `vercel.json`) | Automatically on every push to `main` |
+| Backend | Vercel project `backend` (`backend/`, `backend/vercel.json`) | Automatically on every push to `main` |
+| Apps Script | Google Apps Script | Manually: new version of the existing deployment |
+| Extension | Your Chrome | Manually: replace the files, then **reload** in `chrome://extensions` |
+
+**Merging to `main` deploys to production.** Full steps, environment variables and the live addresses: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+---
 
 ## Configuration and secrets
 
-Secrets live only in environment variables:
-- locally, in `backend/.env`, which git ignores;
-- in production, in Vercel project settings.
+Secrets live only in environment variables and script properties, never in the repo:
 
-[`backend/.env.example`](backend/.env.example) lists every variable. Never commit a real `.env`.
+| Where | Names |
+| --- | --- |
+| Backend (`backend/.env` locally, Vercel settings in production) | `APPS_SCRIPT_URL`, `APPS_SCRIPT_TOKEN`, `AUTH_USER_ID`, `AUTH_PASSWORD_HASH`, `AUTH_SESSION_SECRET`, `FRONTEND_ORIGINS`, `NODE_ENV`, `PORT` |
+| Apps Script (script properties) | `TOKEN`, `SS_BOOKINGS_SHEET_ID` |
+| Extension (its Settings) | Apps Script URL and token, kept in Chrome's local extension storage |
+
+- [`backend/.env.example`](backend/.env.example) lists the backend variables. `backend/.env` is git-ignored; never commit it.
+- The SS Pricing & Availability sheet should be shared **Restricted**, with the Apps Script's Google account as a viewer, not "anyone with the link".
+
+---
+
+## Troubleshooting
+
+| Symptom | Likely cause and fix |
+| --- | --- |
+| Popup: "blocked … 200-OK" | MakeMyTrip/Goibibo bot protection. The run pauses by itself (30 then 45 min). Don't start another run or browse those sites from the same connection meanwhile. Fewer runs a day prevents it. |
+| A new run loads nothing for a while | It's waiting out the pause left by an earlier block. Check the popup for the time. |
+| Dashboard: "Unable to load" | The backend is down or still starting. Locally, start it and press Retry. |
+| Rooms band: "not in the bookings sheet" | That night isn't in the sheet's tabs yet, or the property's row is missing there. |
+| Rooms band missing, note "could not be loaded" | Apps Script's `roomAvailability` failed: check `SS_BOOKINGS_SHEET_ID` and that the script's account can open the sheet. |
+| Google stars "wrong place" | Google showed another place. Pin the property's Google place id in `A.GOOGLE_PLACES`. |
+| Competitor shows a grey price with a date | Not read for this night (rotation or a block). That's its last known price. |
+
+---
+
+## Further docs
+
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): Vercel setup, environment variables, live addresses, changing the sign-in
+- [docs/TESTING.md](docs/TESTING.md): what each suite covers, accuracy checks, known limits
+- [docs/COMP_SETS.md](docs/COMP_SETS.md): how comp sets, roles and rate rules work, and how to import them
+- [backend/README.md](backend/README.md): backend details
