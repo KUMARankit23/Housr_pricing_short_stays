@@ -45,20 +45,20 @@
     const w = s.runWindow;
     const windowOpen = !!(w && now >= w.startMs && now < w.endMs);
 
-    const RUN_LABEL = { own: "Our prices", comps: "Competitors", all: "Everything" };
+    const RUN_LABEL = { own: "Our prices", comps: "Competitors", all: "Everything", google: "Google stars" };
     // Rest status: the next run is fast only 3 h after the last MakeMyTrip/Goibibo page.
     let lastOta = s.lastOtaPageAt || 0;
     for (const v of Object.values(items)) if ((v.site === "makemytrip" || v.site === "goibibo") && v.at && v.at > lastOta) lastOta = v.at;
     const restedAt = lastOta ? lastOta + 3 * 3600000 : 0;
     const restEl = el("auto-rest");
     if (running || queued) {
-      restEl.textContent = s.runMode === "fast" ? "⚡ This run uses the fast pace (sites were rested)." : "🐢 This run uses the slow safe pace.";
+      restEl.textContent = s.runMode === "fast" ? "⚡ This run uses the normal pace (sites were rested)." : "🐢 This run uses the slower safe pace.";
       restEl.style.color = "#555";
     } else if (restedAt && now < restedAt) {
-      restEl.textContent = `🐢 Ran less than 3 h ago: a run now uses the slow safe pace. Fast again after ${fmtTime(restedAt)}.`;
+      restEl.textContent = `🐢 Ran less than 3 h ago: a run now uses the slower safe pace. Normal pace again after ${fmtTime(restedAt)}.`;
       restEl.style.color = "#b45309";
     } else {
-      restEl.textContent = "⚡ Sites rested: the next run uses the fast pace (~1 h 20 min for everything).";
+      restEl.textContent = "⚡ Sites rested: the next run uses the normal pace (~55 min for everything).";
       restEl.style.color = "#0b7f7a";
     }
     if (!s.lastRunStart) el("auto-last").textContent = running ? "running…" : "never";
@@ -102,7 +102,7 @@
     render();
   });
 
-  const RUN_BUTTONS = ["auto-run-own", "auto-run-comps", "auto-run"];
+  const RUN_BUTTONS = ["auto-run-own", "auto-run-comps", "auto-run", "auto-run-google"];
   for (const id of RUN_BUTTONS) el(id).addEventListener("click", async (ev) => {
     const scope = ev.currentTarget.dataset.scope || "all";
     el("auto-msg").textContent = "⏳ Starting…"; el("auto-msg").className = "";

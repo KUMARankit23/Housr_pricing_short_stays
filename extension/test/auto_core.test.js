@@ -310,7 +310,9 @@ test("fetchProperties calls ?action=properties&token=... and returns data", asyn
     const p = A.policyAt(ist(18, 5), w);
     assert.deepEqual({ ...p }, { retryDelayMinutes: 10, maxRetries: 6, gapMinMs: 40000, gapMaxMs: 60000, shared: true }, 'safe pace by default');
     const fast = A.policyAt(ist(18, 5), w, 'fast');
-    assert.deepEqual([fast.gapMinMs, fast.gapMaxMs, fast.shared, fast.siteFactor.goibibo], [12000, 25000, false, 2], 'the morning pace when rested');
+    assert.deepEqual([fast.gapMinMs, fast.gapMaxMs, fast.shared, fast.siteFactor.goibibo, fast.siteFactor.google], [30000, 45000, true, undefined, 0.6],
+      'rested: a moderate pace, MakeMyTrip and Goibibo in one lane (the 12-25 s pace was blocked on 12 Dec 2026)');
+    assert.ok(fast.gapMinMs < p.gapMinMs && fast.gapMaxMs < p.gapMaxMs, 'still quicker than the safe pace');
     const off = A.policyAt(ist(22, 0), w);
     assert.deepEqual([off.retryDelayMinutes, off.maxRetries, off.gapMinMs, off.gapMaxMs], [A.RETRY_DELAY_MINUTES, A.MAX_RETRIES, A.GAP_MIN_MS, A.GAP_MAX_MS], 'window closed');
     assert.deepEqual(A.policyAt(ist(13, 5)), A.policyAt(ist(13, 5), null), 'the clock alone gives no priority policy');

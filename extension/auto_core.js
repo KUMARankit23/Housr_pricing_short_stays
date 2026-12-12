@@ -23,8 +23,12 @@
   // each site in its own lane, MakeMyTrip 12-25 s after its own page, Goibibo twice that. The same
   // pace was blocked within 11 min when started only ~2 h after that run: the sites count our
   // pages over a few hours. A fast run that is blocked anyway switches to RUN_POLICY (safe).
-  A.FAST_POLICY = Object.freeze({ retryDelayMinutes: 10, maxRetries: 6, gapMinMs: 12000, gapMaxMs: 25000, shared: false,
-    siteFactor: Object.freeze({ goibibo: 2, google: 2 }) });
+  // 12 Dec 2026: that pace (about 4 MakeMyTrip/Goibibo pages a minute) was blocked after 8 minutes
+  // even with the sites rested overnight, so the rested pace is now a moderate one: MakeMyTrip and
+  // Goibibo in ONE lane, pages starting 30-45 s apart (about 1.6 a minute). Google has its own
+  // lane and run (18-27 s apart).
+  A.FAST_POLICY = Object.freeze({ retryDelayMinutes: 10, maxRetries: 6, gapMinMs: 30000, gapMaxMs: 45000, shared: true,
+    siteFactor: Object.freeze({ google: 0.6 }) });
   A.REST_HOURS = 3;
   A.OTA_SITES = ["makemytrip", "goibibo"];
   /** When the sites are rested again: REST_HOURS after the last MakeMyTrip/Goibibo page (null = never loaded). */
@@ -488,16 +492,53 @@
 
   // Competitors (comp sets) are read on MakeMyTrip and Goibibo only.
   A.COMP_SITES = ["makemytrip", "goibibo"];
+  // Sites a RUN loads for competitors. MakeMyTrip only (12 Dec 2026): Goibibo is the same company
+  // and nearly the same price, and every page counts toward the same block limit.
+  A.COMP_RUN_SITES = ["makemytrip"];
+  // Competitors are read in rotation: the comp sets are split into this many groups and a run
+  // reads one group, so each competitor is refreshed every COMP_GROUPS runs.
+  A.COMP_GROUPS = 2;
+  /**
+   * Comp set ids (sorted) of group `g` of `n`. The sets are shared out so every group has about
+   * the same number of pages to load: biggest set first, each to the group that is lightest so far.
+   */
+  A.compGroupSets = (comps, g, n = A.COMP_GROUPS) => {
+    const pages = new Map();
+    for (const c of (comps && comps.competitors) || []) {
+      if (!c || c.is_active === false || !c.comp_set_id) continue;
+      pages.set(c.comp_set_id, (pages.get(c.comp_set_id) || 0) + A.compItems(c, A.COMP_RUN_SITES).length);
+    }
+    const ids = [...pages.keys()].sort((x, y) => pages.get(y) - pages.get(x) || (x < y ? -1 : 1));
+    const groups = Array.from({ length: n }, () => ({ load: 0, ids: [] }));
+    for (const id of ids) {
+      const lightest = groups.reduce((best, grp) => (grp.load < best.load ? grp : best), groups[0]);
+      lightest.ids.push(id); lightest.load += pages.get(id);
+    }
+    return groups[((Number(g) || 0) % n + n) % n].ids.sort();
+  };
+  /** `comps` reduced to the competitors of group `g` (rules kept). */
+  A.pickCompGroup = (comps, g, n = A.COMP_GROUPS) => {
+    if (!comps) return comps;
+    const keep = new Set(A.compGroupSets(comps, g, n));
+    return { ...comps, competitors: (comps.competitors || []).filter((c) => c && keep.has(c.comp_set_id)) };
+  };
+  /** The group the NEXT run should read: the following one once most of this run's competitor pages were read. */
+  A.nextCompGroup = (group, items, n = A.COMP_GROUPS) => {
+    const comp = Object.values(items || {}).filter((v) => v && v.kind === "comp");
+    if (!comp.length) return (Number(group) || 0) % n;
+    const ok = comp.filter((v) => v.status === "ok").length;
+    return ok / comp.length >= 0.8 ? ((Number(group) || 0) + 1) % n : (Number(group) || 0) % n;
+  };
   A.COMP_HOSTS = { makemytrip: /(^|\.)makemytrip\.com$/i, goibibo: /(^|\.)goibibo\.com$/i };
   A.compKey = (compId, site) => `comp|${compId}|${site}`;
   // Fields a competitor item carries through the queue and retries.
   A.COMP_FIELDS = ["kind", "comp_id", "comp_set_id", "competitor"];
 
   /** Work items for one competitor (only valid https links on the right OTA). */
-  A.compItems = (c) => {
+  A.compItems = (c, sites = A.COMP_SITES) => {
     const out = [];
     if (!c || c.is_active === false || !c.comp_id || !c.competitor) return out;
-    for (const site of A.COMP_SITES) {
+    for (const site of sites) {
       const url = String(c[site + "_url"] || "").trim();
       if (!url) continue;
       let u;
@@ -510,10 +551,9 @@
   };
 
   /**
-   * Housr properties in order; each property's competitors come straight after it, so a
-   * competitor's price is read within minutes of Housr's. A comp set shared by two Housr
-   * properties is read once (after the first). Competitors whose comp set has no active
-   * Housr property in the list are read at the end.
+   * All Housr properties first (so a block later in the run never costs our own prices), then
+   * the competitors, comp set by comp set in the order of our properties. A comp set shared by
+   * two Housr properties is read once. Competitors are loaded on COMP_RUN_SITES only.
    */
   A.buildItems = (properties, comps) => {
     const items = [];
@@ -523,8 +563,9 @@
     const addSet = (setId) => {
       if (!setId || setsDone.has(setId)) return;
       setsDone.add(setId);
-      for (const c of competitors) if (c && c.comp_set_id === setId) items.push(...A.compItems(c));
+      for (const c of competitors) if (c && c.comp_set_id === setId) compItems.push(...A.compItems(c, A.COMP_RUN_SITES));
     };
+    const compItems = [];
     for (const p of properties || []) {
       if (!p || !p.is_active || !p.property_name) continue;
       for (const site of A.SITES) {
@@ -536,7 +577,7 @@
       for (const r of rules) if (r && r.housr_property === p.property_name) addSet(r.comp_set_id);
     }
     for (const c of competitors) if (c) addSet(c.comp_set_id);
-    return items;
+    return items.concat(compItems);
   };
 
   // ---------------------------------------------------------------------------
@@ -633,14 +674,16 @@
   //   comps = competitor pages only
   //   all   = both (the original Run now)
   // ---------------------------------------------------------------------------
-  A.RUN_SCOPES = ["own", "comps", "all"];
-  A.SCOPE_LABEL = { own: "Our prices", comps: "Competitors", all: "Everything" };
+  //   google = Google stars of our properties only (no MakeMyTrip/Goibibo page; run without a VPN)
+  A.RUN_SCOPES = ["own", "comps", "all", "google"];
+  A.SCOPE_LABEL = { own: "Our prices", comps: "Competitors", all: "Everything", google: "Google stars" };
   /** Known scope or "all" (anything else, e.g. an old popup sending no scope). */
   A.normalizeScope = (scope) => (A.RUN_SCOPES.includes(scope) ? scope : "all");
   /** Items of `scope` from buildItems' list, run order kept. */
   A.filterScope = (items, scope) => {
     const sc = A.normalizeScope(scope);
     if (sc === "all") return items || [];
+    if (sc === "google") return [];
     return (items || []).filter((it) => (sc === "comps") === (it && it.kind === "comp"));
   };
 

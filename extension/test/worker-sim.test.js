@@ -554,7 +554,8 @@ test('run types: "Our prices" loads only our properties, "Competitors" only comp
   await comps.flush();
   assert.equal((await comps.send({ type: 'auto:runNow', scope: 'comps' })).ok, true);
   await comps.runUntil(DAY(14));
-  assert.equal(comps.posts.length, 2, 'the competitor on MakeMyTrip and Goibibo');
+  assert.equal(comps.posts.length, 1, 'the competitor on MakeMyTrip only');
+  assert.equal(comps.state().compGroupNext, 1 % 2, 'the group was read: the next run takes the next group');
   assert.ok(comps.posts.every((p) => p.action === 'saveCompPrice' && p.comp_id === 'PNQ-1-wakad-comfort'));
   assert.ok(kindOf(comps).every((k) => k === 'comp'));
   assert.ok(opens(comps).every((e) => e.site !== 'housr'), 'no Housr page loaded');
@@ -563,8 +564,10 @@ test('run types: "Our prices" loads only our properties, "Competitors" only comp
   await all.flush();
   assert.equal((await all.send({ type: 'auto:runNow' })).ok, true, 'no scope (an old popup) = everything');
   await all.runUntil(DAY(14));
-  assert.equal(all.posts.length, SAVABLE + 2);
+  assert.equal(all.posts.length, SAVABLE + 1);
   assert.equal(all.state().runScope, 'all');
+  const order = opens(all).filter((e) => e.site !== 'housr');
+  assert.equal(order.at(-1).kind || kindOf(all).at(-1), 'comp', 'competitors after all of our own pages');
 });
 
 test('run types: a competitor run whose list cannot be loaded stops with a clear message; one run at a time', async () => {
@@ -580,22 +583,22 @@ test('run types: a competitor run whose list cannot be loaded stops with a clear
   assert.equal(sim.posts.length, SAVABLE);
 });
 
-test('fast pace (sites rested for 3 h): the morning run of 11 Dec, each site at its own pace', async () => {
+test('rested pace (sites rested for 3 h): MakeMyTrip + Goibibo share one lane, pages start 30-45 s apart', async () => {
   const sim = await runAt({ properties: MANY, settings: { ...SETTINGS, auto: { lastOtaPageAt: DAY(9, 59) } } });
   assert.equal(sim.state().runMode, 'fast');
-  await sim.runUntil(DAY(14, 0));
+  await sim.runUntil(DAY(16, 0));
   assert.equal(sim.posts.length, MANY.length * 3);
   const ev = sim.events.filter((e) => e.type === 'open' || e.type === 'read-done');
   for (let i = 1; i < ev.length; i++) assert.notEqual(ev[i].type, ev[i - 1].type, 'one tab at a time');
-  const lastDone = {};
-  ev.forEach((e, i) => {
-    if (e.type === 'read-done') { lastDone[ev[i - 1].site] = e.at; return; }
-    const min = { housr: 3000, makemytrip: 12000, goibibo: 24000 }[e.site];   // morning pace: MMT 12-25 s, Goibibo x2, Housr 3-5 s
-    if (lastDone[e.site] != null) assert.ok(e.at - lastDone[e.site] >= min, `${e.site} rested only ${(e.at - lastDone[e.site]) / 1000}s`);
-  });
-  const opens = ev.filter((e) => e.type === 'open');
-  const gi = opens.filter((e) => e.site === 'goibibo');
-  for (let i = 1; i < gi.length; i++) assert.ok(gi[i].at - gi[i - 1].at <= 60000, 'Goibibo is not slowed down');
+  // 12 Dec 2026: 4 pages a minute was blocked after 8 minutes. Now at most 2 a minute for both sites together.
+  const ota = ev.filter((e) => e.type === 'open' && e.site !== 'housr');
+  for (let i = 1; i < ota.length; i++) {
+    const gap = ota[i].at - ota[i - 1].at;
+    assert.ok(gap >= 30000, `MakeMyTrip/Goibibo pages only ${gap / 1000}s apart`);
+    assert.ok(gap <= 90000, `rested pace should not crawl (${gap / 1000}s)`);
+  }
+  const minutes = (ota.at(-1).at - ota[0].at) / 60000;
+  assert.ok(ota.length / minutes <= 2, `${ota.length} pages in ${minutes.toFixed(1)} min`);
   assert.ok(sim.state().lastOtaPageAt >= DAY(13), 'the last MakeMyTrip/Goibibo page is remembered for the next run');
 });
 
@@ -627,29 +630,39 @@ test('two runs in a row: the first is fast, a second one 2 h later is safe, one 
 });
 
 const ACTIVE = PROPS.filter((p) => p.is_active).length;
-test('Google stars: read with our prices, saved as Google ratings (no reviews), not in a competitors-only run', async () => {
-  const sim = await runAt({ properties: PROPS, settings: { ...SETTINGS, googleRatings: true } });
+const googleRun = async (opts) => {
+  const sim = createSim({ start: DAY(13), ...opts });
+  await sim.flush();
+  assert.equal((await sim.send({ type: 'auto:runNow', scope: 'google' })).ok, true);
+  return sim;
+};
+test('Google stars are their own run: only Google pages, saved as Google ratings (no reviews); no other run reads them', async () => {
+  const sim = await googleRun({ properties: PROPS, compSets: COMPS });
   await sim.runUntil(DAY(16, 0));
-  const google = sim.posts.filter((p) => p.site === 'google');
-  assert.equal(google.length, ACTIVE);
-  for (const g of google) assert.deepEqual([g.action, g.rating, g.ratings_count, g.reviews_json], ['saveReviews', 4.1, 120, '[]']);
+  assert.equal(sim.state().runScope, 'google');
+  assert.equal(sim.posts.length, ACTIVE, 'one Google rating per active property, nothing else');
+  for (const g of sim.posts) assert.deepEqual([g.action, g.site, g.rating, g.ratings_count, g.reviews_json], ['saveReviews', 'google', 4.1, 120, '[]']);
+  assert.ok(opens(sim).every((e) => e.site === 'google'), 'no Housr, MakeMyTrip or Goibibo page');
+  assert.equal(sim.sheetState.compSetReads || 0, 0, 'the competitor list is not read');
+  assert.equal(sim.state().lastOtaPageAt || null, null, 'a Google run does not count as MakeMyTrip/Goibibo traffic');
   assert.equal(items(sim)['google|Prop A'].status, 'ok');
-  const comps = createSim({ start: DAY(13), properties: PROPS, compSets: COMPS, settings: { ...SETTINGS, googleRatings: true } });
-  await comps.send({ type: 'auto:runNow', scope: 'comps' });
-  assert.ok(!Object.keys(comps.state().items).some((k) => k.startsWith('google|')));
+  for (const scope of ['own', 'comps', 'all']) {
+    const other = createSim({ start: DAY(13), properties: PROPS, compSets: COMPS });
+    await other.send({ type: 'auto:runNow', scope });
+    assert.ok(!Object.keys(other.state().items).some((k) => k.startsWith('google|')), `${scope} run has no Google page`);
+  }
 });
 
 test('Google stars: a wrong place saves nothing; Google\'s "unusual traffic" page stops Google for the run at once', async () => {
-  const wrong = await runAt({ properties: PROPS, settings: { ...SETTINGS, googleRatings: true }, siteBehaviour: (site) => (site === 'google' ? 'other' : 'ok') });
+  const wrong = await googleRun({ properties: PROPS, siteBehaviour: (site) => (site === 'google' ? 'other' : 'ok') });
   await wrong.runUntil(DAY(16, 0));
   assert.equal(wrong.posts.filter((p) => p.site === 'google').length, 0);
   assert.equal(items(wrong)['google|Prop A'].reason, 'wrong_place');
   assert.equal(opens(wrong).filter((e) => e.site === 'google').length, ACTIVE, 'never retried');
 
-  const blocked = await runAt({ properties: PROPS, settings: { ...SETTINGS, googleRatings: true }, siteBehaviour: (site) => (site === 'google' ? 'captcha' : 'ok') });
+  const blocked = await googleRun({ properties: PROPS, siteBehaviour: (site) => (site === 'google' ? 'captcha' : 'ok') });
   await blocked.runUntil(DAY(18, 0));
   assert.equal(opens(blocked).filter((e) => e.site === 'google').length, 1, 'one Google page, then Google is left alone');
-  const own = Object.entries(items(blocked)).filter(([k]) => !k.startsWith('google|'));
-  assert.ok(own.length && own.every(([, v]) => v.status === 'ok' || v.reason === 'needs_booking_link'), 'our prices still saved');
+  assert.equal(blocked.posts.length, 0);
   assert.equal(items(blocked)['google|Prop B'].reason, 'site_blocked', 'the other Google pages are skipped');
 });

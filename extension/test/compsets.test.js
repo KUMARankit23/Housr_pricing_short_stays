@@ -29,14 +29,31 @@ const COMPS = {
   ]
 };
 
-test("competitors follow their Housr property; shared sets once; links checked; orphans last", () => {
+test("our properties first, then competitors on MakeMyTrip only; shared sets once; links checked", () => {
   const keys = A.buildItems(PROPS, COMPS).map((i) => i.key);
   assert.deepEqual(keys, [
-    "Housr 38 Medanta|makemytrip", "comp|GGN-5-a|makemytrip", "comp|GGN-5-a|goibibo",
-    "Housr 38 Kondapur|goibibo", "comp|HYD-2-e|goibibo",
-    "Housr 50 Sia Life|goibibo",
-    "comp|GGN-2-f|makemytrip"
+    // Every Housr page before any competitor: a block later in the run never costs our own prices.
+    "Housr 38 Medanta|makemytrip", "Housr 38 Kondapur|goibibo", "Housr 50 Sia Life|goibibo",
+    // Competitors: MakeMyTrip only (E has only a Goibibo link, so it is not loaded).
+    "comp|GGN-5-a|makemytrip", "comp|GGN-2-f|makemytrip"
   ]);
+  assert.deepEqual(A.compItems(COMPS.competitors[0]).map((i) => i.site), ["makemytrip", "goibibo"], "compItems itself still knows both links");
+});
+
+test("competitors rotate: the comp sets are split into groups, one group per run", () => {
+  assert.equal(A.COMP_GROUPS, 2);
+  const sets = (g) => A.compGroupSets(COMPS, g);
+  assert.deepEqual(sets(0), ["GGN-2", "HYD-2"]); assert.deepEqual(sets(1), ["GGN-5"]);
+  assert.deepEqual(sets(2), sets(0), "wraps around");
+  const g1 = A.pickCompGroup(COMPS, 1);
+  assert.deepEqual(g1.competitors.map((c) => c.comp_id), ["GGN-5-a", "GGN-5-b", "GGN-5-c"]); assert.equal(g1.rules, COMPS.rules);
+  assert.deepEqual(A.buildItems(PROPS, g1).filter((i) => i.kind === "comp").map((i) => i.key), ["comp|GGN-5-a|makemytrip"]);
+  assert.equal(A.pickCompGroup(null, 0), null);
+  // The next run moves on only when most of this group's pages were read.
+  const items = (ok, n) => Object.fromEntries(Array.from({ length: n }, (_, i) => ["c" + i, { kind: "comp", status: i < ok ? "ok" : "failed" }]));
+  assert.equal(A.nextCompGroup(0, items(8, 10)), 1); assert.equal(A.nextCompGroup(1, items(10, 10)), 0);
+  assert.equal(A.nextCompGroup(0, items(7, 10)), 0, "blocked run: the same group again next time");
+  assert.equal(A.nextCompGroup(1, { a: { status: "ok" } }), 1, "a run without competitor pages changes nothing");
 });
 
 test("buildItems without comp sets is unchanged", () => {
@@ -45,7 +62,7 @@ test("buildItems without comp sets is unchanged", () => {
 });
 
 test("competitor fields survive a failed attempt and come back in due retries", () => {
-  const item = A.buildItems(PROPS, COMPS)[1];
+  const item = A.buildItems(PROPS, COMPS).find((i) => i.kind === "comp");
   const rec = A.recordResult({ ...item, attempts: 0 }, { ok: false, reason: "timeout", nowMs: 0 });
   assert.equal(rec.kind, "comp"); assert.equal(rec.comp_id, "GGN-5-a");
   const due = A.dueRetries({ [item.key]: rec }, rec.retryAt);
@@ -60,7 +77,7 @@ const PAGE = "Hotel A\n4.3\nVery Good(188 Ratings)\n" + "Room details and polici
 test("competitor capture posts price AND rating to saveCompPrice only", async () => {
   const calls = [];
   const fetch = async (url, opts) => { calls.push(JSON.parse(opts.body)); return okRes({ ok: true, action: "saved" }); };
-  const item = A.buildItems(PROPS, COMPS)[1];
+  const item = A.buildItems(PROPS, COMPS).find((i) => i.kind === "comp");
   const res = await A.processItem(item, { Parse, dates: DATES, token: "T", postUrl: "https://mock.invalid/exec", fetch, runId: 1765340000000,
     openAndExtract: async (url) => ({ title: "Hotel A", text: PAGE, url }) });
   assert.equal(res.ok, true);
@@ -75,7 +92,7 @@ test("competitor capture posts price AND rating to saveCompPrice only", async ()
 test("sold-out competitor is saved as sold out with no price", async () => {
   const calls = [];
   const fetch = async (url, opts) => { calls.push(JSON.parse(opts.body)); return okRes({ ok: true }); };
-  const item = A.buildItems(PROPS, COMPS)[1];
+  const item = A.buildItems(PROPS, COMPS).find((i) => i.kind === "comp");
   const res = await A.processItem(item, { Parse, dates: DATES, token: "T", postUrl: "https://mock.invalid/exec", fetch,
     openAndExtract: async (url) => ({ title: "Hotel A", text: "You just missed it\n" + "Some details about this hotel. ".repeat(10), url }) });
   assert.deepEqual(res, { ok: true, action: "sold_out" });
@@ -84,7 +101,7 @@ test("sold-out competitor is saved as sold out with no price", async () => {
 
 test("captcha on a competitor page is a failure, nothing posted", async () => {
   let posted = 0;
-  const item = A.buildItems(PROPS, COMPS)[1];
+  const item = A.buildItems(PROPS, COMPS).find((i) => i.kind === "comp");
   const res = await A.processItem(item, { Parse, dates: DATES, token: "T", postUrl: "https://mock.invalid/exec", fetch: async () => { posted++; return okRes({ ok: true }); },
     openAndExtract: async (url) => ({ title: "Verify you are human", text: "captcha", url }) });
   assert.equal(res.ok, false); assert.equal(res.reason, "captcha"); assert.equal(posted, 0);

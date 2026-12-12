@@ -262,7 +262,7 @@ async function startFullRun(scope = "all") {
   // Comp sets are optional: if they cannot be loaded, Housr prices are still collected. A run of
   // our prices only does not need them.
   let comps = null;
-  if (scope !== "own") {
+  if (scope !== "own" && scope !== "google") {
     try { comps = await A.fetchCompSets(fetch.bind(self), url, token); }
     catch (e) {
       await logError("compSets", e);
@@ -273,23 +273,24 @@ async function startFullRun(scope = "all") {
       }
     }
   }
-  // Google stars of our properties come with our prices (not with a competitors-only run).
-  const { googleRatings } = await chrome.storage.local.get("googleRatings");
-  const google = scope !== "comps" && googleRatings !== false ? A.googleItems(props) : [];
-  const work = A.filterScope(A.buildItems(props, comps), scope).concat(google);
+  // Google stars are their own run ("google"): no MakeMyTrip/Goibibo page, so it can run any time.
+  const google = scope === "google" ? A.googleItems(props) : [];
+  // Competitors in rotation: this run reads one group of comp sets (A.COMP_GROUPS runs = all of them).
+  const prev = await getState();
+  const compGroup = (Number(prev.compGroupNext) || 0) % A.COMP_GROUPS;
+  const work = A.filterScope(A.buildItems(props, A.pickCompGroup(comps, compGroup)), scope).concat(google);
   // Fresh run: every item gets a clean attempt counter; drop items no longer in the master.
   const items = {};
   for (const it of work) {
     items[it.key] = { property: it.property, city: it.city, site: it.site, url: it.url, status: "pending", reason: "", at: null, attempts: 0, retryAt: null };
     for (const k of A.COMP_FIELDS) if (it[k] !== undefined) items[it.key][k] = it[k];
   }
-  // Rested sites (no MakeMyTrip/Goibibo page for 3 h) get the fast morning pace; otherwise the safe one.
-  const prev = await getState();
+  // Rested sites (no MakeMyTrip/Goibibo page for 3 h) get the moderate pace; otherwise the safe one.
   const lastOtaPageAt = A.lastOtaPage(prev);
   const runMode = A.runModeAt(lastOtaPageAt, now);
   // sitePace resets: a slowdown after a block lasts for one run only. The run window starts now:
   // retries of this run may happen until RUN_WINDOW_MINUTES from now.
-  await setState({ lastRunStart: now, lastRunEnd: null, runError: work.length ? null : "no_active_items", items, queue: work, sitePace: {}, runWindow: A.makeRunWindow(now), runScope: scope, runMode, otaBlocks: 0, lastOtaPageAt });
+  await setState({ lastRunStart: now, lastRunEnd: null, runError: work.length ? null : "no_active_items", items, queue: work, sitePace: {}, runWindow: A.makeRunWindow(now), runScope: scope, runMode, otaBlocks: 0, lastOtaPageAt, compGroup });
   await ensureTick();
   return { ok: true };
 }
@@ -402,7 +403,7 @@ async function drain() {
     // Pages done (or waiting for a later retry): save whatever is due now.
     await flushOutbox(Infinity);
     const s = await getState();
-    if (!s.queue.length && s.lastRunEnd == null && s.lastRunStart) await setState({ lastRunEnd: Date.now() });
+    if (!s.queue.length && s.lastRunEnd == null && s.lastRunStart) await setState({ lastRunEnd: Date.now(), compGroupNext: A.nextCompGroup(s.compGroup, s.items) });
   } finally {
     await releaseLock();
     try { await ensureTick(); } catch (e) { await logError("tick", e); }   // self-heal, or clear when the run is done
