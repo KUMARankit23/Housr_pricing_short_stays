@@ -14,7 +14,8 @@
     wrong_hotel: "link opens a different hotel: fix the competitor link",
     listing_unavailable: "listing not found on the site (removed or dead link)",
     soft_block: "site served empty pages (it is limiting us): paused",
-    site_blocked: "MakeMyTrip/Goibibo blocked us 3 times: skipped for this run"
+    site_blocked: "MakeMyTrip/Goibibo blocked us 3 times: skipped for this run",
+    goibibo_estimated: "Goibibo blocked: not read this run; the dashboard shows a range from MakeMyTrip"
   };
   // "captcha (window closed)" -> "captcha shown (window closed)"
   const reasonLabel = (r) => { const m = /^(.*?)( \(window closed\))?$/.exec(String(r || "")); return (REASONS[m[1]] || m[1]) + (m[2] || ""); };
@@ -58,13 +59,17 @@
       restEl.textContent = `🐢 Ran less than 3 h ago: a run now uses the slower safe pace. Normal pace again after ${fmtTime(restedAt)}.`;
       restEl.style.color = "#b45309";
     } else {
-      restEl.textContent = "⚡ Sites rested: the next run uses the normal pace (~55 min for everything).";
+      restEl.textContent = "⚡ Sites rested: the next run uses the normal pace (~1 h 20 min for everything).";
       restEl.style.color = "#0b7f7a";
     }
     if (!s.lastRunStart) el("auto-last").textContent = running ? "running…" : "never";
     else {
       const parts = [`${fmtTime(s.lastRunStart)} (${RUN_LABEL[s.runScope] || "Everything"})`, `${c.saved} saved` + (c.comp ? ` (${c.comp} competitor)` : ""), `${c.failed} failed`];
       if (c.retry) parts.push(`${c.retry} retry pending` + (windowOpen ? ` (until ${fmtTime(w.endMs)})` : ""));
+      const sk = s.skippedSaved || { comp: s.compSkipped || 0 };
+      const skipN = (sk.own || 0) + (sk.comp || 0) + (sk.google || 0);
+      if (skipN) parts.push(`${skipN} skipped (already saved today)`);
+      if (sk.goibiboWeekly) parts.push(`${sk.goibiboWeekly} of our Goibibo pages left for their weekly day`);
       const unsent = (s.outbox || []).filter((e) => !e.bestEffort).length;
       if (unsent) parts.push(`${unsent} waiting to save`);
       if (running || queued) parts.push(`running, ${queued} left`);

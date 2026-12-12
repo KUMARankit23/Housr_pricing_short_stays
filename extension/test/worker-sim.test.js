@@ -79,7 +79,8 @@ test('idle: a leftover tick does nothing and clears itself; the next run uses th
   assert.equal((await sim.send({ type: 'auto:runNow' })).ok, true);
   await sim.runUntil(DAY(10, 45, 9));
   const tomorrow = sim.posts.filter((p) => p.at >= DAY(9, 55, 9));
-  assert.equal(tomorrow.length, SAVABLE);
+  // Prop A's Goibibo was read yesterday: tonight only if it is its weekly day.
+  assert.equal(tomorrow.length, SAVABLE - (sim.state().skippedSaved.goibiboWeekly || 0));
   for (const p of tomorrow) { assert.equal(p.checkin, '2026-12-09'); assert.equal(p.checkout, '2026-12-10'); }
 });
 
@@ -260,15 +261,15 @@ test('Run now during a run is refused politely', async () => {
 });
 
 test('Stop run: drops the queue and pending retries; nothing more is loaded; Run now works again', async () => {
-  const sim = await runAt({ properties: PROPS, siteBehaviour: (site) => (site === 'goibibo' ? 'captcha' : 'ok') });
+  const sim = await runAt({ properties: PROPS, siteBehaviour: (site) => (site === 'makemytrip' ? 'captcha' : 'ok') });
   await sim.runUntil(DAY(13, 10));
-  assert.ok(sim.state().queue.length > 0, 'Goibibo paused: a page still queued');
+  assert.ok(sim.state().queue.length > 0, 'MakeMyTrip paused: pages still queued');
   assert.ok(Object.values(items(sim)).some((v) => v.status === 'retry'), 'a retry pending');
   assert.equal((await sim.send({ type: 'auto:stop' })).ok, true);
   assert.deepEqual(sim.state().queue, []);
   assert.ok(!Object.values(items(sim)).some((v) => v.status === 'retry' || v.status === 'pending'));
-  assert.equal(items(sim)['Prop A|goibibo'].status, 'failed');
-  assert.equal(items(sim)['Prop C|goibibo'].status, 'skipped');
+  assert.equal(items(sim)['Prop A|makemytrip'].status, 'failed');
+  assert.equal(items(sim)['Prop B|makemytrip'].status, 'skipped');
   assert.match(sim.state().runError, /stopped/);
   const count = opens(sim).length;
   await sim.runUntil(DAY(17, 0));
@@ -555,7 +556,7 @@ test('run types: "Our prices" loads only our properties, "Competitors" only comp
   assert.equal((await comps.send({ type: 'auto:runNow', scope: 'comps' })).ok, true);
   await comps.runUntil(DAY(14));
   assert.equal(comps.posts.length, 1, 'the competitor on MakeMyTrip only');
-  assert.equal(comps.state().compGroupNext, 1 % 2, 'the group was read: the next run takes the next group');
+  assert.equal(comps.state().compGroupNext, 0, 'one group (every comp set): the next run reads all again');
   assert.ok(comps.posts.every((p) => p.action === 'saveCompPrice' && p.comp_id === 'PNQ-1-wakad-comfort'));
   assert.ok(kindOf(comps).every((k) => k === 'comp'));
   assert.ok(opens(comps).every((e) => e.site !== 'housr'), 'no Housr page loaded');
@@ -566,8 +567,122 @@ test('run types: "Our prices" loads only our properties, "Competitors" only comp
   await all.runUntil(DAY(14));
   assert.equal(all.posts.length, SAVABLE + 1);
   assert.equal(all.state().runScope, 'all');
-  const order = opens(all).filter((e) => e.site !== 'housr');
-  assert.equal(order.at(-1).kind || kindOf(all).at(-1), 'comp', 'competitors after all of our own pages');
+  // Our MakeMyTrip, then the competitor (MakeMyTrip), then our Goibibo last.
+  const order = opens(all).filter((e) => e.site !== 'housr').map((e) => (/hotelId=901/.test(e.url) ? 'comp' : e.site));
+  assert.deepEqual(order, ['makemytrip', 'makemytrip', 'comp', 'goibibo', 'goibibo']);
+});
+
+test('competitors already saved for tonight are skipped; a second run the same day loads nothing more', async () => {
+  const two = { ...COMPS, competitors: [...COMPS.competitors, { ...COMPS.competitors[0], comp_id: 'PNQ-1-second', competitor: 'Second Hotel', makemytrip_url: 'https://www.makemytrip.com/hotels/hotel-details/?hotelId=2&city=CTPNQ' }] };
+  const tonight = new Date(DAY(13) + 0).toISOString().slice(0, 10);
+  const sim = createSim({ start: DAY(13), properties: PROPS, compSets: two, sheet: { compPrices: [{ comp_id: 'PNQ-1-second', site: 'makemytrip', checkin: tonight, final: 1999, sold_out: 'NO' }] } });
+  await sim.flush();
+  assert.equal((await sim.send({ type: 'auto:runNow', scope: 'comps' })).ok, true);
+  assert.equal(sim.state().compSkipped, 1, 'the competitor already saved tonight is skipped');
+  assert.deepEqual(Object.keys(sim.state().items), ['comp|PNQ-1-wakad-comfort|makemytrip']);
+  await sim.runUntil(DAY(14));
+  assert.equal(sim.posts.filter((p) => p.action === 'saveCompPrice').length, 1, 'only the missing one is loaded');
+  // Same day again: everything is saved, so nothing is opened and the run ends cleanly.
+  const before = opens(sim).length;
+  assert.equal((await sim.send({ type: 'auto:runNow', scope: 'comps' })).ok, true);
+  await sim.runUntil(DAY(15));
+  assert.equal(opens(sim).length, before, 'no page opened');
+  assert.equal(sim.state().compSkipped, 2);
+  assert.equal(sim.state().runError, null);
+  assert.ok(sim.state().lastRunEnd, 'the empty run ends');
+});
+
+test('once a day: a second Our prices or Google stars run the same day loads nothing; the next day loads again', async () => {
+  const sim = createSim({ start: DAY(13), properties: PROPS, compSets: COMPS });
+  await sim.flush();
+  await sim.send({ type: 'auto:runNow', scope: 'own' });
+  await sim.runUntil(DAY(14));
+  const firstOwn = opens(sim).length;
+  assert.ok(firstOwn > 0);
+  await sim.send({ type: 'auto:runNow', scope: 'google' });
+  await sim.runUntil(DAY(15));
+  const afterGoogle = opens(sim).length;
+  assert.equal(afterGoogle - firstOwn, ACTIVE, 'one Google page per property');
+  // Same day again: nothing new to load.
+  await sim.send({ type: 'auto:runNow', scope: 'own' });
+  await sim.runUntil(DAY(16));
+  assert.equal(opens(sim).length, afterGoogle, 'our prices already saved today: no page opened');
+  assert.ok(sim.state().skippedSaved.own > 0);
+  await sim.send({ type: 'auto:runNow', scope: 'google' });
+  await sim.runUntil(DAY(17));
+  assert.equal(opens(sim).length, afterGoogle, 'Google stars already saved today: no page opened');
+  assert.equal(sim.state().skippedSaved.google, ACTIVE);
+  assert.equal(sim.state().runError, null);
+  // Next day: everything is loaded again, except Goibibo pages that are not on their weekly day.
+  await sim.runUntil(DAY(9, 0, 9));
+  await sim.send({ type: 'auto:runNow', scope: 'own' });
+  const sk = sim.state().skippedSaved;
+  assert.deepEqual({ own: sk.own, comp: sk.comp, google: sk.google }, { own: 0, comp: 0, google: 0 });
+  assert.ok(sk.goibiboWeekly <= 1, 'only Prop A has both MakeMyTrip and Goibibo');
+  await sim.runUntil(DAY(11, 0, 9));
+  assert.equal(opens(sim).length - afterGoogle, firstOwn - sk.goibiboWeekly, 'the next day reads all of our pages again');
+});
+
+test('our Goibibo pages: once a week per property; a property without MakeMyTrip is read every day', async () => {
+  const sim = createSim({ start: DAY(13), properties: PROPS, compSets: COMPS });
+  await sim.flush();
+  const giOpens = (name) => opens(sim).filter((e) => /goibibo/.test(e.url) && e.url.includes(name)).length;
+  for (let d = 8; d <= 15; d++) {
+    if (d > 8) await sim.runUntil(DAY(9, 0, d));
+    assert.equal((await sim.send({ type: 'auto:runNow', scope: 'own' })).ok, true);
+    await sim.runUntil(DAY(11, 0, d));
+  }
+  // Day 1: no Goibibo reading yet, so read. Then once in the next 7 days, on Prop A's weekly day.
+  assert.equal(giOpens('prop-a'), 2, 'Prop A: first day + its weekly day');
+  assert.equal(giOpens('prop-c'), 8, 'Prop C has no MakeMyTrip page to estimate from: read every day');
+  assert.equal(opens(sim).filter((e) => /makemytrip/.test(e.url)).length, 16, 'MakeMyTrip still every day (A and B)');
+});
+
+test('run order: our Housr pages, our MakeMyTrip, competitors, then our Goibibo last', async () => {
+  const sim = createSim({ start: DAY(13), properties: PROPS, compSets: COMPS });
+  await sim.flush();
+  assert.equal((await sim.send({ type: 'auto:runNow', scope: 'all' })).ok, true);
+  await sim.runUntil(DAY(16));
+  const ota = opens(sim).filter((e) => e.site !== 'housr').map((e) => (/hotelId=901/.test(e.url) ? 'comp' : e.site));
+  assert.deepEqual(ota, ['makemytrip', 'makemytrip', 'comp', 'goibibo', 'goibibo']);
+});
+
+test('Goibibo blocks: its remaining pages are dropped for this run (shown as a range), MakeMyTrip carries on', async () => {
+  const sim = createSim({
+    start: DAY(13), properties: PROPS, compSets: COMPS,
+    siteBehaviour: (site, u) => (site === 'goibibo' && u.pathname.includes('prop-a') ? 'captcha' : 'ok')
+  });
+  await sim.flush();
+  assert.equal((await sim.send({ type: 'auto:runNow', scope: 'all' })).ok, true);
+  await sim.runUntil(DAY(18));
+  const gi = opens(sim).filter((e) => e.site === 'goibibo');
+  assert.equal(gi.filter((e) => e.url.includes('prop-a')).length, 1, 'Prop A Goibibo: blocked once, not retried (estimated from MakeMyTrip)');
+  const st = items(sim);
+  assert.equal(st['Prop A|goibibo'].status, 'failed');
+  assert.equal(st['Prop A|goibibo'].reason, 'goibibo_estimated');
+  // Prop C has no MakeMyTrip page to estimate from: it waits out the pause and is read as before.
+  assert.equal(st['Prop C|goibibo'].status, 'ok');
+  assert.ok(gi[1].at - gi[0].at >= 30 * 60000, 'after the 30 min pause');
+  for (const k of ['Prop A|makemytrip', 'Prop B|makemytrip', 'comp|PNQ-1-wakad-comfort|makemytrip']) assert.equal(st[k].status, 'ok', k);
+  assert.equal(sim.state().queue.length, 0);
+  assert.ok(sim.state().lastRunEnd, 'the run ended without waiting out the pause');
+});
+
+test('if the "already saved" check fails, every competitor is loaded as before', async () => {
+  const sim = createSim({ start: DAY(13), properties: PROPS, compSets: COMPS, sheet: { failCompPricing: true } });
+  await sim.flush();
+  assert.equal((await sim.send({ type: 'auto:runNow', scope: 'comps' })).ok, true);
+  assert.equal(sim.state().compSkipped, 0);
+  await sim.runUntil(DAY(14));
+  assert.equal(sim.posts.filter((p) => p.action === 'saveCompPrice').length, 1);
+  assert.ok(sim.state().errors.some((e) => /compPricing/.test(e.message)), 'the failed check is logged');
+});
+
+test('an "Our prices" run does not ask for competitor prices at all', async () => {
+  const sim = createSim({ start: DAY(13), properties: PROPS, compSets: COMPS });
+  await sim.flush();
+  await sim.send({ type: 'auto:runNow', scope: 'own' });
+  assert.equal(sim.sheetState.compPricingReads || 0, 0);
 });
 
 test('run types: a competitor run whose list cannot be loaded stops with a clear message; one run at a time', async () => {
@@ -604,13 +719,13 @@ test('rested pace (sites rested for 3 h): MakeMyTrip + Goibibo share one lane, p
 
 test('fast run blocked anyway: MakeMyTrip + Goibibo pause 30 min together, then the run finishes at the safe pace', async () => {
   let blocked = 0;
-  const sim = await runAt({ properties: MANY, siteBehaviour: (site) => (site === 'goibibo' && blocked++ === 2 ? 'captcha' : 'ok') });
+  const sim = await runAt({ properties: MANY, siteBehaviour: (site) => (site === 'makemytrip' && blocked++ === 2 ? 'captcha' : 'ok') });
   assert.equal(sim.state().runMode, 'fast');
   await sim.runUntil(DAY(15, 0));
   assert.equal(sim.state().runMode, 'safe', 'switched to the safe pace');
   assert.equal(sim.posts.length, MANY.length * 3, 'every page still saved');
   const ota = opens(sim).filter((e) => e.site !== 'housr');
-  const cap = ota.findIndex((e, i) => e.site === 'goibibo' && ota.slice(0, i + 1).filter((x) => x.site === 'goibibo').length === 3);
+  const cap = ota.findIndex((e, i) => e.site === 'makemytrip' && ota.slice(0, i + 1).filter((x) => x.site === 'makemytrip').length === 3);
   assert.ok(ota[cap + 1].at - ota[cap].at >= 30 * 60000, 'no MakeMyTrip or Goibibo page for 30 min after the block');
   for (let i = cap + 2; i < ota.length; i++) assert.ok(ota[i].at - ota[i - 1].at >= 40000, 'safe pace after the block');
   assert.match(sim.state().errors.at(-1).message, /fast run switched to the safe pace/);

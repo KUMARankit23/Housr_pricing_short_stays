@@ -162,6 +162,26 @@ function createSim({ start, properties, compSets = null, siteBehaviour = () => '
     const method = (init.method || 'GET').toUpperCase();
     if (method === 'GET') {
       if (sheetState.failPropsTimes > 0) { sheetState.failPropsTimes--; throw new Error('network down'); }
+      if (new URL(url).searchParams.get('action') === 'pricing') {
+        const q = new URL(url).searchParams;
+        sheetState.pricingReads = (sheetState.pricingReads || 0) + 1;
+        const rows = [...(sheet.ownPrices || []), ...posts.filter((p) => !p.action && p.property && p.site)]
+          .filter((r) => r.checkin >= q.get('from_date') && r.checkin <= q.get('to_date'));
+        return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, data: rows }) };
+      }
+      if (new URL(url).searchParams.get('action') === 'reviews') {
+        sheetState.reviewReads = (sheetState.reviewReads || 0) + 1;
+        const rows = [...(sheet.ratings || []), ...posts.filter((p) => p.action === 'saveReviews').map((p) => ({ property: p.property, site: p.site, rating: p.rating, updated_at: new Date(p.at).toISOString() }))];
+        return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, data: rows }) };
+      }
+      if (new URL(url).searchParams.get('action') === 'compPricing') {
+        const q = new URL(url).searchParams;
+        sheetState.compPricingReads = (sheetState.compPricingReads || 0) + 1;
+        if (sheetState.failCompPricing) return { ok: true, status: 200, text: async () => JSON.stringify({ ok: false, error: 'sheet busy' }) };
+        const rows = [...(sheet.compPrices || []), ...posts.filter((p) => p.action === 'saveCompPrice')]
+          .filter((r) => (!q.get('site') || r.site === q.get('site')) && r.checkin >= q.get('from_date') && r.checkin <= q.get('to_date'));
+        return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, data: rows }) };
+      }
       if (new URL(url).searchParams.get('action') === 'compSets') {
         sheetState.compSetReads = (sheetState.compSetReads || 0) + 1;
         if (!compSets) return { ok: true, status: 200, text: async () => JSON.stringify({ ok: false, error: 'no comp sets' }) };

@@ -4,7 +4,7 @@ Daily price, rating and room-availability intelligence for Housr's short-stay pr
 
 Every day it collects:
 - **our prices** on Housr's own booking site (letsbook.me), MakeMyTrip and Goibibo;
-- **nearby competitors' prices** on MakeMyTrip, for each property's comp set;
+- **nearby competitors' prices** on MakeMyTrip, for every property's comp set;
 - **star ratings** from MakeMyTrip, Goibibo and Google;
 - **our rooms** for each night (total, available, sold and ARR), read from the SS Pricing & Availability sheet.
 
@@ -128,9 +128,9 @@ dashboard/src/
 
 | Button | What it loads | Approx. time, sites rested | Within 3 h of a run |
 | --- | --- | --- | --- |
-| **▶ Everything** | Our prices, then half of the competitors | ~55 min | ~70 min |
+| **▶ Everything** | Our prices, then every competitor | ~1 h 20 min | ~1 h 45 min |
 | **▶ Our prices** | Our properties on letsbook.me, MakeMyTrip and Goibibo | ~27 min | ~35 min |
-| **▶ Competitors** | Half of the comp sets, on MakeMyTrip only | ~27 min | ~36 min |
+| **▶ Competitors** | Every comp set (15 sets, 85 hotels), on MakeMyTrip only | ~55 min | ~1 h 10 min |
 | **▶ Google stars** | The Google Maps place page of each property | ~10 min | same |
 | **■ Stop run** | Ends the current run; nothing already saved is lost | | |
 
@@ -138,10 +138,11 @@ dashboard/src/
 
 ### What one run does
 
-1. **Builds the page list.**
-   - **Our properties first:** for each active property in `Property_Master`, its letsbook.me, MakeMyTrip and Goibibo links.
-   - **Then competitors:** the next half of the comp sets, on MakeMyTrip only.
-   - Competitors without a valid MakeMyTrip link are never loaded.
+1. **Builds the page list, in this order.**
+   - **Our letsbook.me pages**, then **our MakeMyTrip pages** (every active property in `Property_Master`).
+   - **Then competitors:** every comp set, on MakeMyTrip only. Competitors without a valid MakeMyTrip link are never loaded.
+   - **Our Goibibo pages last**, and only those due (see "Goibibo: read weekly, estimated daily" below).
+   - **Once a day:** pages already saved for tonight (a price or sold out) are left out, so a second run the same day only loads what is missing. Google stars count when saved today.
 2. **Chooses its pace.**
    - **Normal pace:** used if no MakeMyTrip/Goibibo page was loaded in the last 3 hours. Pages start 30–45 s apart for both sites together.
    - **Safe pace:** used otherwise. Pages start 40–60 s apart.
@@ -153,12 +154,11 @@ dashboard/src/
    - A capture id prevents duplicate rows if a save is retried.
    - Failed saves wait in an outbox and are retried.
 5. **Handles failures.** Failed pages are retried every 10 minutes (up to 6 times) for up to 4 hours after the run starts.
-6. **Moves the rotation on.** At the end, if most of this half's competitor pages were read, the next run takes the other half.
 
 ### Avoiding blocks
 
 MakeMyTrip and Goibibo (one company, one bot protection) block traffic when too many pages come from one connection in a few hours. A block shows a blank "200-OK" page. The extension:
-- loads few pages per run: since 12 Dec 2026, about 85 MakeMyTrip/Goibibo pages for Everything, down from 212;
+- loads fewer pages per run: since 12 Dec 2026, about 127 MakeMyTrip/Goibibo pages for Everything (competitors on MakeMyTrip only), down from 212;
 - keeps a steady pace, with both sites sharing one queue;
 - on a block, **pauses both sites for 30 min, then 45 min**, switches to the safe pace and slows down;
 - **after the 3rd block in a run, stops loading MakeMyTrip/Goibibo** for that run. Our own pages are already done, because they're loaded first;
@@ -166,10 +166,22 @@ MakeMyTrip and Goibibo (one company, one bot protection) block traffic when too 
 
 **Lesson from 11–12 Dec 2026:** several runs a day, plus manual searching from the same connection, led to blocks even after a night's rest. Run once a day.
 
-### Competitor rotation
+### Goibibo: read weekly, estimated daily
 
-- The comp sets are split into **2 groups of about equal size** (by number of pages). Each run reads one group, so **every competitor is refreshed every second run**.
-- On the dashboard, a competitor not read for the chosen night shows its **last price, in grey, with its date**. It never gets the "Cheapest" tag.
+MakeMyTrip and Goibibo are one company. In our readings (3–12 Dec 2026) they sold out together on 98–100% of nights, and Goibibo's price was 0.89–1.23× MakeMyTrip's on 80% of 179 paired nights (our properties and competitors, read minutes apart). So:
+- **Our Goibibo pages are read once a week per property**, each on its own fixed day (about 2 a day). A property is also read if it has no Goibibo reading in the last 7 nights, or has no MakeMyTrip page to estimate from.
+- **If Goibibo blocks during a run**, its remaining pages are dropped for that run (pages of properties without a MakeMyTrip page still wait and retry).
+- **The dashboard** fills a Goibibo box with no reading for the night from that night's MakeMyTrip box:
+  - "Sold out · per MakeMyTrip 12:07 pm ↗" when MakeMyTrip is sold out;
+  - "≈ ₹1,780–2,450 · est. from MMT ₹2,000" otherwise: MakeMyTrip × the hotel's usual Goibibo/MakeMyTrip gap (10th–90th percentile of its paired nights in the last 30 days; with fewer than 4 pairs, the gap across all hotels). Code: `dashboard/src/lib/siteEstimate.ts`.
+- **How good the range is:** tested on all 182 real paired nights, each predicted from the other nights only, the real Goibibo price fell inside the range on **76%** of nights; the range is about 32% of the MakeMyTrip price wide. Misses are hotel-specific (some hotels are steadily 1.25–1.5× or 0.65–0.8× on Goibibo), so a range is a guide, never a price: it is never "cheapest" and never used in any analysis. More weekly readings make each hotel's own gap more accurate.
+- Every sold-out on the dashboard says **where and when it was seen**, with a link to that hotel's page for that night, so it can be checked by hand.
+
+### Competitors
+
+- Every run reads **every comp set** (15 sets, 85 hotels), on MakeMyTrip only. Their Goibibo box shows the range estimate above.
+- If a block stops a run early, the hotels not reached show their **last price, in grey, with its date** on the dashboard. They never get the "Cheapest" tag.
+- Optional rotation: setting `A.COMP_GROUPS` in `auto_core.js` to 2 or more splits the comp sets into groups of about equal pages, one group per run. Runs are shorter, but each competitor is refreshed less often.
 
 ### Google stars
 
@@ -286,7 +298,7 @@ Across the app:
 
 1. **Morning (once a day)**
    - In Chrome, open the extension and press **▶ Everything**.
-   - Keep Chrome open and the laptop awake until it finishes (~1 h).
+   - Keep Chrome open and the laptop awake until it finishes (~1 h 20 min).
    - Optionally press **▶ Google stars** before or after.
 2. **During the run (optional):** watch it live from a terminal (see below), or in the popup.
 3. **On the dashboard:** check Prices, Competitors (rooms band and competitor prices) and Reviews.
@@ -346,7 +358,7 @@ At the last full run (12 Dec 2026):
 
 | Suite | Tests |
 | --- | --- |
-| Extension | 174 |
+| Extension | 175 |
 | Backend | 428 |
 | Dashboard | 351 |
 | Apps Script | 5 test files |
@@ -393,7 +405,7 @@ Secrets live only in environment variables and script properties, never in the r
 | Rooms band: "not in the bookings sheet" | That night isn't in the sheet's tabs yet, or the property's row is missing there. |
 | Rooms band missing, note "could not be loaded" | Apps Script's `roomAvailability` failed: check `SS_BOOKINGS_SHEET_ID` and that the script's account can open the sheet. |
 | Google stars "wrong place" | Google showed another place. Pin the property's Google place id in `A.GOOGLE_PLACES`. |
-| Competitor shows a grey price with a date | Not read for this night (rotation or a block). That's its last known price. |
+| Competitor shows a grey price with a date | Not read for this night (e.g. a block stopped the run). That's its last known price. |
 
 ---
 

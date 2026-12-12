@@ -40,20 +40,26 @@ test("our properties first, then competitors on MakeMyTrip only; shared sets onc
   assert.deepEqual(A.compItems(COMPS.competitors[0]).map((i) => i.site), ["makemytrip", "goibibo"], "compItems itself still knows both links");
 });
 
-test("competitors rotate: the comp sets are split into groups, one group per run", () => {
-  assert.equal(A.COMP_GROUPS, 2);
-  const sets = (g) => A.compGroupSets(COMPS, g);
+test("every comp set in every run (COMP_GROUPS = 1)", () => {
+  assert.equal(A.COMP_GROUPS, 1);
+  assert.deepEqual(A.compGroupSets(COMPS, 0), ["GGN-2", "GGN-5", "HYD-2"]);
+  assert.deepEqual(A.pickCompGroup(COMPS, 0).competitors, COMPS.competitors.filter((c) => c.is_active !== false || c.comp_set_id));
+  assert.equal(A.nextCompGroup(0, { a: { kind: "comp", status: "ok" } }), 0, "always the same (only) group");
+});
+
+test("rotation still works when COMP_GROUPS is raised: groups of about equal pages, one per run", () => {
+  const sets = (g) => A.compGroupSets(COMPS, g, 2);
   assert.deepEqual(sets(0), ["GGN-2", "HYD-2"]); assert.deepEqual(sets(1), ["GGN-5"]);
   assert.deepEqual(sets(2), sets(0), "wraps around");
-  const g1 = A.pickCompGroup(COMPS, 1);
+  const g1 = A.pickCompGroup(COMPS, 1, 2);
   assert.deepEqual(g1.competitors.map((c) => c.comp_id), ["GGN-5-a", "GGN-5-b", "GGN-5-c"]); assert.equal(g1.rules, COMPS.rules);
   assert.deepEqual(A.buildItems(PROPS, g1).filter((i) => i.kind === "comp").map((i) => i.key), ["comp|GGN-5-a|makemytrip"]);
   assert.equal(A.pickCompGroup(null, 0), null);
   // The next run moves on only when most of this group's pages were read.
   const items = (ok, n) => Object.fromEntries(Array.from({ length: n }, (_, i) => ["c" + i, { kind: "comp", status: i < ok ? "ok" : "failed" }]));
-  assert.equal(A.nextCompGroup(0, items(8, 10)), 1); assert.equal(A.nextCompGroup(1, items(10, 10)), 0);
-  assert.equal(A.nextCompGroup(0, items(7, 10)), 0, "blocked run: the same group again next time");
-  assert.equal(A.nextCompGroup(1, { a: { status: "ok" } }), 1, "a run without competitor pages changes nothing");
+  assert.equal(A.nextCompGroup(0, items(8, 10), 2), 1); assert.equal(A.nextCompGroup(1, items(10, 10), 2), 0);
+  assert.equal(A.nextCompGroup(0, items(7, 10), 2), 0, "blocked run: the same group again next time");
+  assert.equal(A.nextCompGroup(1, { a: { status: "ok" } }, 2), 1, "a run without competitor pages changes nothing");
 });
 
 test("buildItems without comp sets is unchanged", () => {
@@ -112,4 +118,111 @@ test("fetchCompSets reads action=compSets and validates the shape", async () => 
   const out = await A.fetchCompSets(async (u) => { asked = u; return okRes({ ok: true, data: COMPS }); }, "https://mock.invalid/exec", "T");
   assert.match(asked, /action=compSets/); assert.equal(out.competitors.length, 6);
   await assert.rejects(A.fetchCompSets(async () => okRes({ ok: false, error: "Unknown action: compSets" }), "https://mock.invalid/exec", "T", { attempts: 1 }));
+});
+
+test("already saved for tonight: a price or sold out counts; no price found, another night or another site does not", () => {
+  const rows = [
+    { comp_id: "GGN-5-a", site: "makemytrip", checkin: "2026-12-12", final: 2016, sold_out: "NO" },
+    { comp_id: "GGN-2-f", site: "makemytrip", checkin: "2026-12-12", final: null, sold_out: "YES" },
+    { comp_id: "HYD-2-d", site: "makemytrip", checkin: "2026-12-12", final: null, sold_out: "NO" },
+    { comp_id: "HYD-2-e", site: "makemytrip", checkin: "2026-12-11", final: 1800, sold_out: "NO" },
+    { comp_id: "HYD-2-g", site: "goibibo", checkin: "2026-12-12", final: 1700, sold_out: "NO" },
+    { comp_id: "", site: "makemytrip", checkin: "2026-12-12", final: 1 }, null
+  ];
+  assert.deepEqual([...A.savedCompKeys(rows, "2026-12-12")].sort(), ["comp|GGN-2-f|makemytrip", "comp|GGN-5-a|makemytrip", "comp|HYD-2-g|goibibo"]);
+  assert.equal(A.savedCompKeys(null, "2026-12-12").size, 0);
+});
+
+test("fetchCompPricing asks Apps Script for one night and one site", async () => {
+  let asked;
+  const fetch = async (u) => { asked = new URL(u); return okRes({ ok: true, data: [{ comp_id: "x" }] }); };
+  const rows = await A.fetchCompPricing(fetch, "https://script.google.com/macros/s/X/exec", "T", { checkin: "2026-12-12", site: "makemytrip" });
+  assert.deepEqual(rows, [{ comp_id: "x" }]);
+  assert.deepEqual(["action", "from_date", "to_date", "site"].map((k) => asked.searchParams.get(k)), ["compPricing", "2026-12-12", "2026-12-12", "makemytrip"]);
+  await assert.rejects(A.fetchCompPricing(async () => okRes({ ok: false, error: "Invalid token" }), "https://script.google.com/macros/s/X/exec", "T", { checkin: "2026-12-12" }), /Invalid token/);
+});
+
+test("our prices and Google stars already saved today: what counts and what does not", () => {
+  const own = [
+    { property: "Housr Wakad", site: "makemytrip", checkin: "2026-12-12", final: 1756, sold_out: "NO" },
+    { property: "Housr Wakad", site: "goibibo", checkin: "2026-12-12", final: null, sold_out: "YES" },
+    { property: "Housr Wakad", site: "housr", checkin: "2026-12-12", final: null, sold_out: "NO" },
+    { property: "Housr Q City", site: "makemytrip", checkin: "2026-12-11", final: 951, sold_out: "NO" }
+  ];
+  assert.deepEqual([...A.savedOwnKeys(own, "2026-12-12")].sort(), ["Housr Wakad|goibibo", "Housr Wakad|makemytrip"]);
+  const ist = (h) => Date.UTC(2026, 11, 12, h) - 330 * 60000;
+  const ratings = [
+    { property: "Housr Wakad", site: "google", rating: 3.8, updated_at: new Date(ist(10)).toISOString() },
+    { property: "Housr Q City", site: "google", rating: 3.9, updated_at: new Date(ist(10) - 24 * 3600000).toISOString() },
+    { property: "Housr Wakad", site: "makemytrip", rating: 3.5, updated_at: new Date(ist(10)).toISOString() },
+    { property: "Housr Phase 1", site: "google", rating: null, updated_at: new Date(ist(10)).toISOString() },
+    // 00:30 IST on 12 Dec is still 11 Dec in UTC: it counts for 12 Dec (IST).
+    { property: "HSR-1", site: "google", rating: 3.9, updated_at: new Date(ist(0) + 30 * 60000).toISOString() }
+  ];
+  assert.deepEqual([...A.savedGoogleKeys(ratings, "2026-12-12")].sort(), ["google|HSR-1", "google|Housr Wakad"]);
+  const work = [
+    { key: "Housr Wakad|makemytrip", site: "makemytrip" }, { key: "Housr Wakad|housr", site: "housr" },
+    { key: "comp|X|makemytrip", kind: "comp", site: "makemytrip" }, { key: "google|Housr Wakad", site: "google" }, { key: "google|Housr Q City", site: "google" }
+  ];
+  const r = A.skipSaved(work, { own: A.savedOwnKeys(own, "2026-12-12"), comp: new Set(["comp|X|makemytrip"]), google: A.savedGoogleKeys(ratings, "2026-12-12") });
+  assert.deepEqual(r.work.map((w) => w.key), ["Housr Wakad|housr", "google|Housr Q City"]);
+  assert.deepEqual(r.skipped, { own: 1, comp: 1, google: 1 });
+  assert.deepEqual(A.skipSaved(work, {}).work.length, 5, "nothing known: everything is loaded");
+});
+
+test("our Goibibo once a week: spread evenly, read when due, missing, or nothing to estimate from", () => {
+  const names = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12", "P13", "P14", "P15"];
+  const slots = A.goibiboSlots(names);
+  const perDay = Array(7).fill(0);
+  for (const v of slots.values()) perDay[v]++;
+  assert.deepEqual(perDay.sort(), [2, 2, 2, 2, 2, 2, 3], "15 properties: 2-3 Goibibo pages a day");
+  assert.equal(A.addDaysIso("2026-12-01", -6), "2026-11-25");
+  const items = [
+    { property: "A", site: "makemytrip" }, { property: "A", site: "goibibo" },
+    { property: "B", site: "makemytrip" }, { property: "B", site: "goibibo" },
+    { property: "C", site: "goibibo" },
+    { property: "X", site: "goibibo", kind: "comp" }
+  ];
+  const night = "2026-12-12";
+  const today = A.dayNumber(night) % 7;
+  const s = A.goibiboSlots(["A", "B", "C"]);
+  const recent = [
+    { property: "A", site: "goibibo", checkin: "2026-12-07", final: 900, sold_out: "NO" },
+    { property: "B", site: "goibibo", checkin: "2026-12-05", final: 900, sold_out: "NO" }, // 7 nights back: too old
+    { property: "C", site: "goibibo", checkin: "2026-12-11", final: null, sold_out: "YES" }
+  ];
+  const due = A.goibiboDue(items, recent, night);
+  assert.equal(due.has("A"), s.get("A") === today, "A: read only on its weekly day");
+  assert.ok(due.has("B"), "B: no reading in the last 7 nights");
+  assert.ok(due.has("C"), "C: no MakeMyTrip page to estimate from");
+  assert.ok(!due.has("X"), "competitors are not part of this");
+  const noPrice = [{ property: "A", site: "goibibo", checkin: "2026-12-11", final: null, sold_out: "NO" }];
+  assert.ok(A.goibiboDue(items, noPrice, night).has("A"), "a reading without a price does not count");
+});
+
+test("run order puts our Goibibo last; a Goibibo block drops only Goibibo pages", () => {
+  const w = [
+    { key: "A|housr", site: "housr" }, { key: "A|makemytrip", site: "makemytrip" }, { key: "A|goibibo", site: "goibibo" },
+    { key: "B|housr", site: "housr" }, { key: "B|makemytrip", site: "makemytrip" }, { key: "B|goibibo", site: "goibibo" },
+    { key: "comp|X|makemytrip", site: "makemytrip", kind: "comp" }
+  ];
+  assert.deepEqual(A.orderForRun(w).map((i) => i.key), ["A|housr", "B|housr", "A|makemytrip", "B|makemytrip", "comp|X|makemytrip", "A|goibibo", "B|goibibo"]);
+  const items = {
+    "A|makemytrip": { property: "A", site: "makemytrip", status: "ok" },
+    "A|goibibo": { property: "A", site: "goibibo", status: "retry", retryAt: 5 },
+    "B|makemytrip": { property: "B", site: "makemytrip", status: "pending" },
+    "B|goibibo": { property: "B", site: "goibibo", status: "pending" },
+    "C|goibibo": { property: "C", site: "goibibo", status: "pending" }, // no MakeMyTrip: cannot be estimated
+    "D|makemytrip": { property: "D", site: "makemytrip", status: "ok" },
+    "D|goibibo": { property: "D", site: "goibibo", status: "ok" }
+  };
+  const q = ["B|makemytrip", "B|goibibo", "C|goibibo"].map((key) => ({ key, site: items[key].site }));
+  const r = A.dropGoibibo(q, items);
+  assert.deepEqual(r.queue.map((x) => x.key), ["B|makemytrip", "C|goibibo"]);
+  assert.equal(r.items["A|goibibo"].reason, "goibibo_estimated");
+  assert.equal(r.items["A|goibibo"].retryAt, null);
+  assert.equal(r.items["B|goibibo"].status, "failed");
+  assert.equal(r.items["C|goibibo"].status, "pending", "a Goibibo-only property keeps waiting as before");
+  assert.equal(r.items["D|goibibo"].status, "ok", "a saved Goibibo page stays saved");
+  assert.equal(r.items["B|makemytrip"].status, "pending");
 });

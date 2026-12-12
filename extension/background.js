@@ -278,7 +278,45 @@ async function startFullRun(scope = "all") {
   // Competitors in rotation: this run reads one group of comp sets (A.COMP_GROUPS runs = all of them).
   const prev = await getState();
   const compGroup = (Number(prev.compGroupNext) || 0) % A.COMP_GROUPS;
-  const work = A.filterScope(A.buildItems(props, A.pickCompGroup(comps, compGroup)), scope).concat(google);
+  let work = A.filterScope(A.buildItems(props, A.pickCompGroup(comps, compGroup)), scope).concat(google);
+  // Once a day: pages already saved for tonight (a price or "sold out") are not loaded again, so a
+  // second run after a block, or a re-run later the same day, only fetches what is missing. Google
+  // stars count when saved today. If a check fails, those pages are simply loaded (as before).
+  const { checkin } = A.istStayDates(now);
+  const saved = {};
+  const kinds = new Set(work.map((it) => (it.kind === "comp" ? "comp" : it.site === A.GOOGLE_SITE ? "google" : "own")));
+  if (kinds.has("own")) {
+    try { saved.own = A.savedOwnKeys(await A.fetchOwnPricing(fetch.bind(self), url, token, { checkin }), checkin); }
+    catch (e) { await logError("pricing (skip already saved)", e); }
+  }
+  if (kinds.has("comp")) {
+    try {
+      saved.comp = new Set();
+      for (const site of A.COMP_RUN_SITES) {
+        for (const k of A.savedCompKeys(await A.fetchCompPricing(fetch.bind(self), url, token, { checkin, site }), checkin)) saved.comp.add(k);
+      }
+    } catch (e) { saved.comp = null; await logError("compPricing (skip already saved)", e); }
+  }
+  if (kinds.has("google")) {
+    try { saved.google = A.savedGoogleKeys(await A.fetchRatings(fetch.bind(self), url, token), checkin); }
+    catch (e) { await logError("reviews (skip already saved)", e); }
+  }
+  const skip = A.skipSaved(work, saved);
+  // Our Goibibo pages: once a week per property (see A.goibiboDue); if the check fails, all are read.
+  let goibiboWeekly = 0;
+  if (skip.work.some((it) => it.kind !== "comp" && it.site === "goibibo")) {
+    try {
+      const due = A.goibiboDue(work, await A.fetchOwnGoibibo(fetch.bind(self), url, token, { checkin }), checkin);
+      const before = skip.work.length;
+      skip.work = skip.work.filter((it) => it.kind === "comp" || it.site !== "goibibo" || due.has(it.property));
+      goibiboWeekly = before - skip.work.length;
+    } catch (e) { await logError("pricing goibibo (weekly check)", e); }
+  }
+  // Our Housr pages, our MakeMyTrip, competitors, then our Goibibo last (see A.orderForRun).
+  work = A.orderForRun(skip.work);
+  const skippedSaved = { ...skip.skipped, goibiboWeekly };
+  const compSkipped = skippedSaved.comp;
+  const skippedTotal = skippedSaved.own + skippedSaved.comp + skippedSaved.google + goibiboWeekly;
   // Fresh run: every item gets a clean attempt counter; drop items no longer in the master.
   const items = {};
   for (const it of work) {
@@ -290,7 +328,7 @@ async function startFullRun(scope = "all") {
   const runMode = A.runModeAt(lastOtaPageAt, now);
   // sitePace resets: a slowdown after a block lasts for one run only. The run window starts now:
   // retries of this run may happen until RUN_WINDOW_MINUTES from now.
-  await setState({ lastRunStart: now, lastRunEnd: null, runError: work.length ? null : "no_active_items", items, queue: work, sitePace: {}, runWindow: A.makeRunWindow(now), runScope: scope, runMode, otaBlocks: 0, lastOtaPageAt, compGroup });
+  await setState({ lastRunStart: now, lastRunEnd: null, runError: work.length || skippedTotal ? null : "no_active_items", items, queue: work, sitePace: {}, runWindow: A.makeRunWindow(now), runScope: scope, runMode, otaBlocks: 0, lastOtaPageAt, compGroup, compSkipped, skippedSaved });
   await ensureTick();
   return { ok: true };
 }
@@ -397,6 +435,9 @@ async function drain() {
         } else {
           await logError(`site paused ${Sched.cooldownMinutes(blocks)} min (${lane}, block ${blocks})`, new Error(detail));
         }
+        // Goibibo blocked: its remaining pages are not waited for; the dashboard shows them as a
+        // range from MakeMyTrip. (The pause above still protects MakeMyTrip retries.)
+        if (next.site === "goibibo") ({ queue, items } = A.dropGoibibo(queue, items));
       }
       await setState({ items, queue, outbox, siteCooldown, sitePace, runMode, otaBlocks, ...(ota ? { lastOtaPageAt: pageStart } : {}), running: { kind: "drain", heartbeat: Date.now() } });
     }

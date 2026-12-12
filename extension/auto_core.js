@@ -495,9 +495,10 @@
   // Sites a RUN loads for competitors. MakeMyTrip only (12 Dec 2026): Goibibo is the same company
   // and nearly the same price, and every page counts toward the same block limit.
   A.COMP_RUN_SITES = ["makemytrip"];
-  // Competitors are read in rotation: the comp sets are split into this many groups and a run
-  // reads one group, so each competitor is refreshed every COMP_GROUPS runs.
-  A.COMP_GROUPS = 2;
+  // Competitors can be read in rotation: the comp sets are split into this many groups and a run
+  // reads one group, so each competitor is refreshed every COMP_GROUPS runs. 1 = every comp set in
+  // every run (chosen 12 Dec 2026: complete competitor prices each day).
+  A.COMP_GROUPS = 1;
   /**
    * Comp set ids (sorted) of group `g` of `n`. The sets are shared out so every group has about
    * the same number of pages to load: biggest set first, each to the group that is lightest so far.
@@ -980,6 +981,156 @@
   };
 
   /** Comp sets ({competitors, rules}) from the sheet. */
+  // ---------------------------------------------------------------------------
+  // Once a day: what is already saved for tonight is not loaded again. Before a run the extension
+  // reads tonight's rows from the sheet and leaves those pages out.
+  // ---------------------------------------------------------------------------
+  /** Rows of an Apps Script read action (out.data must be an array). */
+  A.fetchRows = async (fetchFn, url, token, action, params = {}, opts = {}) => {
+    const u = new URL(url);
+    u.searchParams.set("action", action);
+    u.searchParams.set("token", token);
+    for (const [k, v] of Object.entries(params)) if (v != null && v !== "") u.searchParams.set(k, String(v));
+    return A.withRetries(async () => {
+      let res;
+      try { res = await A.fetchWithTimeout(fetchFn, u.toString(), { redirect: "follow" }, opts.timeoutMs); }
+      catch (e) { throw transient(action + " network: " + (e && e.message)); }
+      if (res.status >= 500 || res.status === 429) throw transient(action + " HTTP " + res.status);
+      if (!res.ok) throw new Error(action + " HTTP " + res.status);
+      let out;
+      try { out = JSON.parse(await res.text()); } catch (e) { throw transient(action + ": bad JSON"); }
+      if (Array.isArray(out)) return out;
+      if (!out || !out.ok || !Array.isArray(out.data)) throw new Error(action + ": " + ((out && out.error) || "bad response"));
+      return out.data;
+    }, opts);
+  };
+  /** Competitor rows in Comp_Raw for one check-in night (Apps Script "compPricing"). */
+  A.fetchCompPricing = (fetchFn, url, token, { checkin, site }, opts = {}) =>
+    A.fetchRows(fetchFn, url, token, "compPricing", { from_date: checkin, to_date: checkin, site, limit: 2000 }, opts);
+  /** Our price rows in Raw for one check-in night (Apps Script "pricing"). */
+  A.fetchOwnPricing = (fetchFn, url, token, { checkin }, opts = {}) =>
+    A.fetchRows(fetchFn, url, token, "pricing", { from_date: checkin, to_date: checkin, limit: 2000 }, opts);
+  /** Latest rating per property and site (Apps Script "reviews"). */
+  A.fetchRatings = (fetchFn, url, token, opts = {}) => A.fetchRows(fetchFn, url, token, "reviews", {}, opts);
+
+  /** A row counts as saved when it has a price or says sold out ("no price found" does not). */
+  const usableReading = (r) => String(r.sold_out || "").toUpperCase() === "YES" || (Number.isFinite(Number(r.final)) && Number(r.final) > 0);
+  /** Keys ("<property>|<site>") of our pages already saved for `checkin`. */
+  A.savedOwnKeys = (rows, checkin) => {
+    const out = new Set();
+    for (const r of rows || []) {
+      if (!r || !r.property || !r.site || String(r.checkin || "").slice(0, 10) !== checkin) continue;
+      if (usableReading(r)) out.add(A.itemKey(String(r.property).trim(), r.site));
+    }
+    return out;
+  };
+  /** Keys ("google|<property>") of Google stars saved on `day` (IST, YYYY-MM-DD). */
+  A.savedGoogleKeys = (ratings, day) => {
+    const out = new Set();
+    for (const r of ratings || []) {
+      if (!r || r.site !== A.GOOGLE_SITE || !r.property || r.rating == null || r.rating === "") continue;
+      const at = Date.parse(r.updated_at);
+      if (Number.isFinite(at) && A.istStayDates(at).checkin === day) out.add(A.googleKey(String(r.property).trim()));
+    }
+    return out;
+  };
+  /**
+   * Keys ("comp|<comp_id>|<site>") of competitors with a usable reading for `checkin`: a price or
+   * "sold out". A row without either (no price found) does not count, so it is tried again.
+   */
+  A.savedCompKeys = (rows, checkin) => {
+    const out = new Set();
+    for (const r of rows || []) {
+      if (!r || !r.comp_id || !r.site || String(r.checkin || "").slice(0, 10) !== checkin) continue;
+      if (usableReading(r)) out.add(A.compKey(r.comp_id, r.site));
+    }
+    return out;
+  };
+  // ---------------------------------------------------------------------------
+  // Goibibo for our properties: read once a week per property. In our readings (3-12 Dec 2026)
+  // Goibibo and MakeMyTrip sold out together on 98-100% of nights, and Goibibo's price was within
+  // 0.88-1.23x of MakeMyTrip's on 80% of nights. On the other days the dashboard shows Goibibo as
+  // a range from tonight's MakeMyTrip price (or "sold out per MakeMyTrip"), marked as an estimate.
+  // Each property has its own weekday, so about 2 Goibibo pages are read a day, not 15 at once.
+  // ---------------------------------------------------------------------------
+  A.GOIBIBO_EVERY_DAYS = 7;
+  /** Day number of a YYYY-MM-DD date (days since 1970-01-01). */
+  A.dayNumber = (iso) => Math.floor(Date.parse(String(iso).slice(0, 10) + "T00:00:00Z") / 86400000);
+  /** YYYY-MM-DD `n` days after `iso`. */
+  A.addDaysIso = (iso, n) => new Date((A.dayNumber(iso) + n) * 86400000).toISOString().slice(0, 10);
+  /** Weekly Goibibo day (0-6) per property: in name order, spread evenly (15 properties: 2-3 a day). */
+  A.goibiboSlots = (properties) => {
+    const names = [...new Set((properties || []).map((p) => String(p || "").trim()).filter(Boolean))].sort();
+    return new Map(names.map((n, i) => [n, i % A.GOIBIBO_EVERY_DAYS]));
+  };
+  /**
+   * Properties whose Goibibo page is read tonight: its weekly day, no usable Goibibo reading in the
+   * last 7 nights, or no MakeMyTrip page to estimate from. `items` are the run's pages before any
+   * skipping; `rows` our Goibibo rows for the last 7 nights (Apps Script "pricing").
+   */
+  A.goibiboDue = (items, rows, checkin) => {
+    const oldest = A.addDaysIso(checkin, -(A.GOIBIBO_EVERY_DAYS - 1));
+    const recent = new Set();
+    for (const r of rows || []) {
+      const day = String((r && r.checkin) || "").slice(0, 10);
+      if (!r || r.site !== "goibibo" || !r.property || day < oldest || day > checkin || !usableReading(r)) continue;
+      recent.add(String(r.property).trim());
+    }
+    const withMmt = new Set((items || []).filter((it) => it.kind !== "comp" && it.site === "makemytrip").map((it) => it.property));
+    const today = ((A.dayNumber(checkin) % A.GOIBIBO_EVERY_DAYS) + A.GOIBIBO_EVERY_DAYS) % A.GOIBIBO_EVERY_DAYS;
+    const gi = (items || []).filter((it) => it.kind !== "comp" && it.site === "goibibo");
+    const slots = A.goibiboSlots(gi.map((it) => it.property));
+    const due = new Set();
+    for (const it of gi) {
+      if (!recent.has(it.property) || !withMmt.has(it.property) || slots.get(String(it.property).trim()) === today) due.add(it.property);
+    }
+    return due;
+  };
+  /**
+   * Run order: our Housr pages, our MakeMyTrip pages, competitors (MakeMyTrip), then our Goibibo
+   * pages last: Goibibo is the one site the dashboard can estimate (from MakeMyTrip), so it never
+   * holds up anything else. Stable within each group.
+   */
+  A.orderForRun = (work) => {
+    const rank = (it) => (it.kind === "comp" ? 2 : it.site === "housr" ? 0 : it.site === "makemytrip" ? 1 : it.site === "goibibo" ? 3 : 4);
+    return (work || []).map((it, i) => [rank(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+  };
+  /**
+   * After a Goibibo block: the run's remaining Goibibo pages that the dashboard can estimate (the
+   * property also has a MakeMyTrip page in this run) are dropped; it shows them as a range from
+   * MakeMyTrip, or sold out per MakeMyTrip. A Goibibo-only property keeps waiting and retrying as
+   * before, and MakeMyTrip pages are not touched.
+   */
+  A.GOIBIBO_DROPPED = "goibibo_estimated";
+  A.dropGoibibo = (queue, items) => {
+    const all = items || {};
+    const estimable = (v) => v && v.site === "goibibo" && v.kind !== "comp" && !!all[A.itemKey(v.property, "makemytrip")];
+    const next = { ...all };
+    for (const [k, v] of Object.entries(next)) {
+      if (estimable(v) && (v.status === "pending" || v.status === "retry")) next[k] = { ...v, status: "failed", reason: A.GOIBIBO_DROPPED, retryAt: null };
+    }
+    return { queue: (queue || []).filter((it) => !estimable(all[it.key] || it)), items: next };
+  };
+
+  /** Our Goibibo rows for the 7 nights up to `checkin`. */
+  A.fetchOwnGoibibo = (fetchFn, url, token, { checkin }, opts = {}) =>
+    A.fetchRows(fetchFn, url, token, "pricing", { from_date: A.addDaysIso(checkin, -(A.GOIBIBO_EVERY_DAYS - 1)), to_date: checkin, site: "goibibo", limit: 2000 }, opts);
+
+  /**
+   * Which pages of `work` are already saved for tonight, given what the sheet holds.
+   * Returns the pages to load and how many were left out, per kind.
+   */
+  A.skipSaved = (work, saved) => {
+    const skipped = { own: 0, comp: 0, google: 0 };
+    const keep = [];
+    for (const it of work || []) {
+      const kind = it.kind === "comp" ? "comp" : it.site === A.GOOGLE_SITE ? "google" : "own";
+      if (saved[kind] && saved[kind].has(it.key)) skipped[kind]++;
+      else keep.push(it);
+    }
+    return { work: keep, skipped };
+  };
+
   A.fetchCompSets = async (fetchFn, url, token, opts = {}) => {
     const u = new URL(url);
     u.searchParams.set("action", "compSets");
