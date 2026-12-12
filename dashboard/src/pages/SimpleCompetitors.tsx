@@ -3,17 +3,17 @@ import { useCompSets } from '../hooks/useCompSets';
 import { usePricingRecords, useProperties } from '../hooks/usePricingRecords';
 import { useStayDate } from '../hooks/stayDateContext';
 import { StayDateBar } from '../components/filters/StayDateBar';
-import { PriceTag, RowOpen } from '../components/simple/PriceTag';
+import { CellNote, PriceTag, RowOpen } from '../components/simple/PriceTag';
 import { CompetitorDetail, PropertyPriceDetail } from '../components/simple/Details';
 import { PropertyPhoto } from '../components/brand/PropertyPhoto';
 import { SiteRatings } from '../components/simple/SiteRatings';
 import { useHousrRatings } from '../hooks/useRatings';
 import { compRatingIndex } from '../lib/ratings';
-import { cellOf, cheapestOf, lastKnownCompRows, latestCompRows, latestPropertyRows, type PriceCell } from '../lib/simpleView';
+import { cellOf, cellText, cheapestOf, lastKnownCompRows, latestCompRows, latestPropertyRows, type PriceCell } from '../lib/simpleView';
 import { checkinDay, formatDay } from '../lib/stayDate';
 import { byPortfolioOrder } from '../lib/portfolio';
 import type { Competitor } from '../lib/compAnalytics';
-import { cellText } from './SimplePrices';
+import { datedUrl, goibiboOrEstimate, goibiboRanges, propertyUrl, rangeFor, type Reading } from '../lib/siteEstimate';
 import { useRoomAvailability } from '../hooks/useRoomAvailability';
 import { roomsFor } from '../lib/roomAvailability';
 import { RoomsBand } from '../components/compsets/HousrBookings';
@@ -24,7 +24,7 @@ const SITES = [
 ] as const;
 
 /** `from[i]`: the earlier night cell i comes from, when the hotel was not read for the chosen night. */
-interface Line { key: string; name: string; competitor?: Competitor; cells: PriceCell[]; from?: (string | null)[] }
+interface Line { key: string; name: string; competitor?: Competitor; cells: PriceCell[]; from?: (string | null)[]; links: (string | null)[] }
 type Opened = { kind: 'us'; property: string } | { kind: 'hotel'; competitor: Competitor; property: string };
 
 /**
@@ -47,36 +47,52 @@ export const SimpleCompetitors: React.FC = () => {
 
   const cards = useMemo(() => {
     const comp = latestCompRows(prices, stay.night);
-    // Competitors are read in rotation (half of the comp sets per run, MakeMyTrip only): a hotel
-    // not read for this night shows its last reading, greyed, with the night it is from.
+    // A hotel not read for this night (e.g. a block stopped the run) shows its last reading,
+    // greyed, with the night it is from.
     const earlier = lastKnownCompRows(prices, stay.night);
     const own = latestPropertyRows(records, stay.night);
+    // The usual Goibibo ÷ MakeMyTrip gap per hotel (ours and competitors), from real readings.
+    const readings: Reading[] = [
+      ...records.map(r => ({ ...r, key: `p:${r.property.trim().toLowerCase()}` })),
+      ...prices.map(p => ({ ...p, key: `c:${p.compId}` }))
+    ];
+    const ranges = goibiboRanges(readings, stay.night);
+    const linkFor = (cell: PriceCell, column: string, urlOf: (site: string) => string | null | undefined) =>
+      cell.kind === 'sold_out' ? datedUrl(cell.site ?? column, urlOf(cell.site ?? column), stay.night) : null;
     return [...rules]
       .sort((a, b) => byPortfolioOrder(a.housrProperty, b.housrProperty))
       .map(rule => {
+        const ourKey = rule.housrProperty.trim().toLowerCase();
+        const ours = SITES.map(s => cellOf(own.get(`${ourKey}|${s.id}`)));
+        ours[1] = goibiboOrEstimate(ours[1], ours[0], rangeFor(ranges, `p:${ourKey}`));
+        const prop = properties.find(p => p.name.trim().toLowerCase() === ourKey);
         const us: Line = {
-          key: 'us', name: rule.housrProperty,
-          cells: SITES.map(s => cellOf(own.get(`${rule.housrProperty.trim().toLowerCase()}|${s.id}`)))
+          key: 'us', name: rule.housrProperty, cells: ours,
+          links: ours.map((cell, i) => linkFor(cell, SITES[i].id, site => propertyUrl(prop, site)))
         };
         const others: Line[] = competitors
           .filter(c => c.compSetId === rule.compSetId && c.isActive)
           .map(c => {
             const from: (string | null)[] = [];
-            const cells = SITES.map(s => {
-              const now = cellOf(comp.get(`${c.compId}|${s.id}`));
+            const tonight = SITES.map(s => cellOf(comp.get(`${c.compId}|${s.id}`)));
+            // Goibibo not read tonight: estimated from tonight's MakeMyTrip (range or sold out).
+            tonight[1] = goibiboOrEstimate(tonight[1], tonight[0], rangeFor(ranges, `c:${c.compId}`));
+            const cells = SITES.map((s, i) => {
+              const now = tonight[i];
               const old = now.kind === 'none' ? earlier.get(`${c.compId}|${s.id}`) : undefined;
               const cell = old ? cellOf(old) : now;
               from.push(old && cell.kind !== 'none' ? checkinDay(old.checkin) : null);
               return cell;
             });
-            return { key: c.compId, name: c.competitor, competitor: c, cells, from };
+            const links = cells.map((cell, i) => linkFor(cell, SITES[i].id, site => (site === 'makemytrip' ? c.makemytripUrl : site === 'goibibo' ? c.goibiboUrl : null)));
+            return { key: c.compId, name: c.competitor, competitor: c, cells, from, links };
           });
         const lines = [us, ...others];
         // Only prices for the chosen night compete for "cheapest"; an older reading never does.
         const cheapest = SITES.map((_, i) => cheapestOf(lines.map(l => (l.from?.[i] ? { kind: 'none' as const } : l.cells[i]))));
         return { property: rule.housrProperty, lines, cheapest };
       });
-  }, [competitors, rules, prices, records, stay.night]);
+  }, [competitors, rules, prices, records, properties, stay.night]);
 
   // The date strip marks nights that have our prices or competitor prices.
   const dated = useMemo(() => [...records, ...prices], [records, prices]);
@@ -85,7 +101,7 @@ export const SimpleCompetitors: React.FC = () => {
   return (
     <div className="simple-page">
       <StayDateBar records={dated} loading={loading} nightOnly />
-      <p className="simple-note">Price for 1 night, with taxes, on the same website. Our property is on top. Green = cheapest in that column. A grey price with a date is the hotel's last reading (nearby hotels are read every second day, on MakeMyTrip). Click a hotel to see more. Our rooms (total, available, sold, ARR) come from the bookings sheet{rooms.checkedAt ? `, checked ${rooms.checkedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}` : ''}.</p>
+      <p className="simple-note">Price for 1 night, with taxes, on the same website. Our property is on top. Green = cheapest in that column. A grey price with a date is the hotel's last reading, when it was not read for this night. Sold out shows where and when it was seen (click to check). Goibibo "≈ ₹low–high" is estimated from that hotel's MakeMyTrip price and its usual Goibibo gap. Click a hotel to see more. Our rooms (total, available, sold, ARR) come from the bookings sheet{rooms.checkedAt ? `, checked ${rooms.checkedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}` : ''}.</p>
 
       {error && (
         <div className="simple-alert" role="alert">
@@ -140,7 +156,7 @@ export const SimpleCompetitors: React.FC = () => {
                           cheapest={cell.kind === 'price' && !line.from?.[i] && cell.amount === card.cheapest[i]}
                           muted={cell.kind !== 'price' || !!line.from?.[i]}
                         />
-                        {line.from?.[i] && <span className="price-from">from {formatDay(line.from[i]!)}</span>}
+                        {line.from?.[i] ? <span className="price-from">from {formatDay(line.from[i]!)}</span> : <CellNote cell={cell} link={line.links[i]} />}
                       </td>
                     ))}
                   </tr>

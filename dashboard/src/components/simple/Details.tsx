@@ -15,11 +15,10 @@ import type { PricingRecord } from '../../types/pricing';
 import type { CompPrice, Competitor } from '../../lib/compAnalytics';
 import type { RatingPoint, ReviewLogRow } from '../../lib/reviewAnalytics';
 import type { PropertyView } from '../../hooks/usePricingRecords';
-import { asOfDay, cellOf, lastNights, latestCompRows, latestPropertyRows, type PriceCell } from '../../lib/simpleView';
+import { asOfDay, cellOf, cellText, lastNights, latestCompRows, latestPropertyRows, type PriceCell } from '../../lib/simpleView';
 import { formatDay, formatShortDay, formatStayNight } from '../../lib/stayDate';
 import { formatCaptureDate, formatINR, formatNumber } from '../../lib/format';
 
-const cellText = (c: PriceCell) => (c.kind === 'price' ? formatINR(c.amount) : c.kind === 'sold_out' ? 'Sold out' : '—');
 const money = (n: number | null | undefined) => (typeof n === 'number' && Number.isFinite(n) && n !== 0 ? formatINR(n) : '—');
 
 interface BreakdownRow {

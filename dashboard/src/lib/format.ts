@@ -44,6 +44,13 @@ export const fmtDateTime = (d: Date | string | null | undefined) => {
     return 'N/A';
   }
 };
+/** "1:05 pm" in India time. */
+export const fmtTime = (d: Date | string | null | undefined) => {
+  if (!d) return '';
+  const date = toDate(d);
+  return isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat(LOCALE, { hour: 'numeric', minute: '2-digit', timeZone: TZ }).format(date);
+};
+
 export const fmtRelative = (d: Date | string) => {
   const s = Math.round((new Date(d).getTime() - Date.now()) / 1000);
   const rtf = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' });

@@ -407,3 +407,7 @@ aside[aria-label="Primary navigation"] { background:linear-gradient(180deg, var(
 
 /* Competitors tab: a competitor's last reading from an earlier night. */
 .price-from { display:block; font-size:11px; color:var(--text-muted); font-weight:var(--weight-medium); }
+/* A link inside a clickable row sits above the row's click area. */
+.cell-link { position:relative; z-index:1; text-decoration:underline; text-underline-offset:2px; }
+.cell-link:hover { color:var(--text-primary); }
+.cell-link:focus-visible { outline:2px solid var(--focus-ring, var(--action-bg)); outline-offset:2px; border-radius:4px; }

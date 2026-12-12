@@ -38,7 +38,9 @@ describe('simpleView helpers', () => {
 
   it('reads a price, sold out or nothing', () => {
     expect(cellOf(rec({ final: 1200 }))).toEqual({ kind: 'price', amount: 1200 });
-    expect(cellOf(rec({ final: 1200, soldOut: 'YES' }))).toEqual({ kind: 'sold_out' });
+    // A sold-out says where and when it was seen, so it can be checked.
+    expect(cellOf(rec({ final: 1200, soldOut: 'YES' }))).toEqual({ kind: 'sold_out', site: 'housr', at: '2026-12-08 10:00:00' });
+    expect(cellOf({ final: null, soldOut: true })).toEqual({ kind: 'sold_out' });
     expect(cellOf(rec({ final: 0 }))).toEqual({ kind: 'none' });
     expect(cellOf(undefined)).toEqual({ kind: 'none' });
     expect(cheapestOf([{ kind: 'price', amount: 3 }, { kind: 'sold_out' }, { kind: 'price', amount: 2 }])).toBe(2);

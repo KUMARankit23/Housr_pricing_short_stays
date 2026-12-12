@@ -6,20 +6,35 @@ import type { PricingRecord } from '../types/pricing';
 import type { CompPrice } from './compAnalytics';
 import { captureMs } from './compAnalytics';
 import { addDays, checkinDay } from './stayDate';
+import { fmtInt, formatINR } from './format';
 
+/**
+ * One price box. A sold-out cell says where and when it was seen (`site`, `at`), so it can be
+ * checked; `estimated` = not read on this site, taken from MakeMyTrip. A range is Goibibo
+ * estimated from MakeMyTrip (see siteEstimate.ts).
+ */
 export type PriceCell =
   | { kind: 'price'; amount: number }
-  | { kind: 'sold_out' }
+  | { kind: 'sold_out'; site?: string; at?: string; estimated?: boolean }
+  | { kind: 'range'; low: number; high: number; from: number; basis: 'hotel' | 'all' | 'default' }
   | { kind: 'none' };
+
+/** "₹1,785", "≈ ₹1,760–2,450", "Sold out" or "—". */
+export const cellText = (c: PriceCell) =>
+  c.kind === 'price' ? formatINR(c.amount)
+    : c.kind === 'range' ? `≈ ${formatINR(c.low)}–${fmtInt(c.high)}`
+      : c.kind === 'sold_out' ? 'Sold out' : '—';
 
 const NONE: PriceCell = { kind: 'none' };
 
 const newer = (a: string, b: string) => (captureMs(a) ?? 0) > (captureMs(b) ?? 0);
 
 /** What one saved row says about the night: a price, sold out, or nothing usable. */
-export function cellOf(row: { final?: number | null; soldOut: boolean | string } | undefined): PriceCell {
+export function cellOf(row: { final?: number | null; soldOut: boolean | string; site?: string; capturedAt?: string } | undefined): PriceCell {
   if (!row) return NONE;
-  if (row.soldOut === true || row.soldOut === 'YES') return { kind: 'sold_out' };
+  if (row.soldOut === true || row.soldOut === 'YES') {
+    return row.site || row.capturedAt ? { kind: 'sold_out', ...(row.site ? { site: row.site } : {}), ...(row.capturedAt ? { at: row.capturedAt } : {}) } : { kind: 'sold_out' };
+  }
   return typeof row.final === 'number' && Number.isFinite(row.final) && row.final > 0 ? { kind: 'price', amount: row.final } : NONE;
 }
 
