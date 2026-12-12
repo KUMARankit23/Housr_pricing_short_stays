@@ -9,7 +9,8 @@ import { PropertyPhoto } from '../components/brand/PropertyPhoto';
 import { SiteRatings } from '../components/simple/SiteRatings';
 import { useHousrRatings } from '../hooks/useRatings';
 import { compRatingIndex } from '../lib/ratings';
-import { cellOf, cheapestOf, latestCompRows, latestPropertyRows, type PriceCell } from '../lib/simpleView';
+import { cellOf, cheapestOf, lastKnownCompRows, latestCompRows, latestPropertyRows, type PriceCell } from '../lib/simpleView';
+import { checkinDay, formatDay } from '../lib/stayDate';
 import { byPortfolioOrder } from '../lib/portfolio';
 import type { Competitor } from '../lib/compAnalytics';
 import { cellText } from './SimplePrices';
@@ -22,7 +23,8 @@ const SITES = [
   { id: 'goibibo', label: 'Goibibo' }
 ] as const;
 
-interface Line { key: string; name: string; competitor?: Competitor; cells: PriceCell[] }
+/** `from[i]`: the earlier night cell i comes from, when the hotel was not read for the chosen night. */
+interface Line { key: string; name: string; competitor?: Competitor; cells: PriceCell[]; from?: (string | null)[] }
 type Opened = { kind: 'us'; property: string } | { kind: 'hotel'; competitor: Competitor; property: string };
 
 /**
@@ -45,6 +47,9 @@ export const SimpleCompetitors: React.FC = () => {
 
   const cards = useMemo(() => {
     const comp = latestCompRows(prices, stay.night);
+    // Competitors are read in rotation (half of the comp sets per run, MakeMyTrip only): a hotel
+    // not read for this night shows its last reading, greyed, with the night it is from.
+    const earlier = lastKnownCompRows(prices, stay.night);
     const own = latestPropertyRows(records, stay.night);
     return [...rules]
       .sort((a, b) => byPortfolioOrder(a.housrProperty, b.housrProperty))
@@ -55,9 +60,20 @@ export const SimpleCompetitors: React.FC = () => {
         };
         const others: Line[] = competitors
           .filter(c => c.compSetId === rule.compSetId && c.isActive)
-          .map(c => ({ key: c.compId, name: c.competitor, competitor: c, cells: SITES.map(s => cellOf(comp.get(`${c.compId}|${s.id}`))) }));
+          .map(c => {
+            const from: (string | null)[] = [];
+            const cells = SITES.map(s => {
+              const now = cellOf(comp.get(`${c.compId}|${s.id}`));
+              const old = now.kind === 'none' ? earlier.get(`${c.compId}|${s.id}`) : undefined;
+              const cell = old ? cellOf(old) : now;
+              from.push(old && cell.kind !== 'none' ? checkinDay(old.checkin) : null);
+              return cell;
+            });
+            return { key: c.compId, name: c.competitor, competitor: c, cells, from };
+          });
         const lines = [us, ...others];
-        const cheapest = SITES.map((_, i) => cheapestOf(lines.map(l => l.cells[i])));
+        // Only prices for the chosen night compete for "cheapest"; an older reading never does.
+        const cheapest = SITES.map((_, i) => cheapestOf(lines.map(l => (l.from?.[i] ? { kind: 'none' as const } : l.cells[i]))));
         return { property: rule.housrProperty, lines, cheapest };
       });
   }, [competitors, rules, prices, records, stay.night]);
@@ -69,7 +85,7 @@ export const SimpleCompetitors: React.FC = () => {
   return (
     <div className="simple-page">
       <StayDateBar records={dated} loading={loading} nightOnly />
-      <p className="simple-note">Price for 1 night, with taxes, on the same website. Our property is on top. Green = cheapest in that column. Click a hotel to see more. Our rooms (total, available, sold, ARR) come from the bookings sheet{rooms.checkedAt ? `, checked ${rooms.checkedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}` : ''}.</p>
+      <p className="simple-note">Price for 1 night, with taxes, on the same website. Our property is on top. Green = cheapest in that column. A grey price with a date is the hotel's last reading (nearby hotels are read every second day, on MakeMyTrip). Click a hotel to see more. Our rooms (total, available, sold, ARR) come from the bookings sheet{rooms.checkedAt ? `, checked ${rooms.checkedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}` : ''}.</p>
 
       {error && (
         <div className="simple-alert" role="alert">
@@ -121,9 +137,10 @@ export const SimpleCompetitors: React.FC = () => {
                       <td key={SITES[i].id} className="num" data-label={SITES[i].label}>
                         <PriceTag
                           text={cellText(cell)}
-                          cheapest={cell.kind === 'price' && cell.amount === card.cheapest[i]}
-                          muted={cell.kind !== 'price'}
+                          cheapest={cell.kind === 'price' && !line.from?.[i] && cell.amount === card.cheapest[i]}
+                          muted={cell.kind !== 'price' || !!line.from?.[i]}
                         />
+                        {line.from?.[i] && <span className="price-from">from {formatDay(line.from[i]!)}</span>}
                       </td>
                     ))}
                   </tr>

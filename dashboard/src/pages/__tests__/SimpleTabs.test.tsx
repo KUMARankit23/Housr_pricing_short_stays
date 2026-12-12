@@ -210,6 +210,18 @@ describe('Competitors tab', () => {
     await waitFor(() => expect(within(card).getAllByRole('row')).toHaveLength(4));
   });
 
+  it('a hotel not read for the chosen night shows its last reading with the date, greyed, never as cheapest', async () => {
+    sessionStorage.setItem('housr-stay-selection', JSON.stringify({ mode: 'night', night: addDays(TODAY, 1) }));
+    renderPage(<SimpleCompetitors />);
+    // Tomorrow has no readings at all: Windchime's MakeMyTrip price of tonight (₹1,680) is its last one.
+    const row = (await screen.findByRole('button', { name: /^Windchime 853: see/ })).closest('tr')!;
+    await waitFor(() => expect(within(row).getByText('₹1,680')).toBeInTheDocument());
+    expect(within(row).getByText(/^from /)).toBeInTheDocument();
+    expect(within(row).queryByText('Cheapest')).not.toBeInTheDocument();
+    expect(within(row).getByText('₹1,680').closest('.price-tag')).toHaveAttribute('data-muted');
+    sessionStorage.clear();
+  });
+
   it('a hotel opens its details; our own row opens the price details', async () => {
     const user = renderPage(<SimpleCompetitors />);
     await user.click(await screen.findByRole('button', { name: 'Windchime 853: see more' }));

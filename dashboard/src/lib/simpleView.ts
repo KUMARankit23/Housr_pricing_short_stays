@@ -47,6 +47,24 @@ export function latestCompRows(prices: CompPrice[], night: string): Map<string, 
   return out;
 }
 
+/**
+ * The last reading before `night` per "compId|site" (at most `maxDays` nights back). Competitors
+ * are read in rotation, so a night without a reading shows this one, marked with its night.
+ */
+export function lastKnownCompRows(prices: CompPrice[], night: string, maxDays = 7): Map<string, CompPrice> {
+  const out = new Map<string, CompPrice>();
+  const oldest = addDays(night, -maxDays);
+  for (const p of prices) {
+    const day = checkinDay(p.checkin);
+    if (!day || day >= night || day < oldest) continue;
+    const key = `${p.compId}|${p.site}`;
+    const cur = out.get(key);
+    const curDay = (cur && checkinDay(cur.checkin)) || '';
+    if (!cur || day > curDay || (day === curDay && newer(p.capturedAt, cur.capturedAt))) out.set(key, p);
+  }
+  return out;
+}
+
 /** The lowest price among the cells (null when none has a price). */
 export function cheapestOf(cells: PriceCell[]): number | null {
   const amounts = cells.flatMap(c => (c.kind === 'price' ? [c.amount] : []));
