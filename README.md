@@ -128,8 +128,8 @@ dashboard/src/
 
 | Button | What it loads | Approx. time, sites rested | Within 3 h of a run |
 | --- | --- | --- | --- |
-| **▶ Everything** | Our prices, then every competitor | ~1 h 20 min | ~1 h 45 min |
-| **▶ Our prices** | Our properties on letsbook.me, MakeMyTrip and Goibibo | ~27 min | ~35 min |
+| **▶ Everything** | Our prices, then every competitor | ~1 h | ~1 h 25 min |
+| **▶ Our prices** | Our properties on letsbook.me and MakeMyTrip; Goibibo only on each property's weekly day | ~10 min | ~15 min |
 | **▶ Competitors** | Every comp set (15 sets, 85 hotels), on MakeMyTrip only | ~55 min | ~1 h 10 min |
 | **▶ Google stars** | The Google Maps place page of each property | ~10 min | same |
 | **■ Stop run** | Ends the current run; nothing already saved is lost | | |
@@ -298,7 +298,7 @@ Across the app:
 
 1. **Morning (once a day)**
    - In Chrome, open the extension and press **▶ Everything**.
-   - Keep Chrome open and the laptop awake until it finishes (~1 h 20 min).
+   - Keep Chrome open and the laptop awake until it finishes (~1 h; our own prices are done in the first ~10 min).
    - Optionally press **▶ Google stars** before or after.
 2. **During the run (optional):** watch it live from a terminal (see below), or in the popup.
 3. **On the dashboard:** check Prices, Competitors (rooms band and competitor prices) and Reviews.

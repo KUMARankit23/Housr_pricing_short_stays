@@ -59,7 +59,7 @@
       restEl.textContent = `🐢 Ran less than 3 h ago: a run now uses the slower safe pace. Normal pace again after ${fmtTime(restedAt)}.`;
       restEl.style.color = "#b45309";
     } else {
-      restEl.textContent = "⚡ Sites rested: the next run uses the normal pace (~1 h 20 min for everything).";
+      restEl.textContent = "⚡ Sites rested: the next run uses the normal pace (~1 h for everything).";
       restEl.style.color = "#0b7f7a";
     }
     if (!s.lastRunStart) el("auto-last").textContent = running ? "running…" : "never";
