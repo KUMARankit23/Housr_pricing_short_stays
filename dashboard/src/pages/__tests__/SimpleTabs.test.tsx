@@ -89,10 +89,11 @@ describe('Prices tab', () => {
     const cells = within(medanta).getAllByRole('cell');
     expect(cells.map(c => c.textContent)).toEqual(['₹1,900', '₹1,792Cheapest', '₹1,850']);
     const wakad = rowOf('Housr Wakad');
-    // Sold out says where and when it was seen. Goibibo was not read: a range from MakeMyTrip
+    // Sold out says where and when it was seen. Goibibo was not read: a range from MakeMyTrip, no
+    // visible note (only screen readers hear "estimated")
     // (the 3–12 Dec gap, 0.88–1.23×, as this data has too few Goibibo/MakeMyTrip pairs), never "cheapest".
     expect(within(wakad).getAllByRole('cell').map(c => c.textContent)).toEqual([
-      'Sold outseen on our site · 9:30 am', '₹3,000Cheapest', '≈ ₹2,640–3,690est. from MMT ₹3,000'
+      'Sold outseen on our site · 9:30 am', '₹3,000Cheapest', '≈ ₹2,640–3,690 (estimated from MakeMyTrip ₹3,000)'
     ]);
     // The latest stars under the name: MakeMyTrip, Goibibo and Google (rating only).
     await waitFor(() => expect(within(wakad).getByTitle('Google: 3.8 out of 5 stars')).toBeInTheDocument());

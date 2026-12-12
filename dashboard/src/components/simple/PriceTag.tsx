@@ -19,19 +19,12 @@ export const RowOpen: React.FC<{ label: string; onOpen: () => void; children: Re
 const SITE_NAME: Record<string, string> = { makemytrip: 'MakeMyTrip', goibibo: 'Goibibo', housr: 'our site' };
 
 /**
- * The line under a box, so the backend team can check it:
- * sold out → where and when it was seen, linked to that page for the night;
- * a range → "est. from MakeMyTrip ₹…" (Goibibo was not read for this night).
+ * The line under a box, so the backend team can check it: sold out → where and when it was
+ * seen, linked to that page for the night. A range shows no line (screen readers hear that it
+ * is estimated from MakeMyTrip).
  */
 export const CellNote: React.FC<{ cell: PriceCell; link?: string | null }> = ({ cell, link }) => {
-  if (cell.kind === 'range') {
-    const how = cell.basis === 'hotel' ? "this hotel's usual Goibibo gap" : cell.basis === 'all' ? 'the usual Goibibo gap across hotels' : 'the usual Goibibo gap (3–12 Dec)';
-    return (
-      <span className="price-from" title={`Goibibo was not read for this night. Estimated from MakeMyTrip ${formatINR(cell.from)} and ${how}.`}>
-        est. from MMT {formatINR(cell.from)}
-      </span>
-    );
-  }
+  if (cell.kind === 'range') return <span className="sr-only"> (estimated from MakeMyTrip {formatINR(cell.from)})</span>;
   if (cell.kind !== 'sold_out' || (!cell.site && !cell.at)) return null;
   const where = cell.estimated ? `per ${SITE_NAME[cell.site ?? ''] ?? cell.site}` : `seen${cell.site ? ` on ${SITE_NAME[cell.site] ?? cell.site}` : ''}`;
   const text = `${where}${cell.at ? ` · ${fmtTime(cell.at)}` : ''}`;
