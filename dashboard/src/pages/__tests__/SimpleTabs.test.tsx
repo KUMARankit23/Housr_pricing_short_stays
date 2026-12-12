@@ -157,14 +157,14 @@ describe('Competitors tab', () => {
     expect(within(card).queryByText('Closed Hotel')).not.toBeInTheDocument();
   });
 
-  it('shows our rooms total, available, sold and last sold price that night, with Sold out at 0 available', async () => {
+  it('shows our rooms total, available, sold and ARR that night, with Sold out at 0 available', async () => {
     renderPage(<SimpleCompetitors />);
     const card = await screen.findByRole('region', { name: 'Housr 38 Medanta and nearby hotels' });
     const rooms = await within(card).findByRole('group', { name: /our rooms on/i });
     expect(rooms).toHaveTextContent(/Total\s*10/);
     expect(rooms).toHaveTextContent(/Available\s*0/);
     expect(rooms).toHaveTextContent(/Sold\s*10/);
-    expect(rooms).toHaveTextContent(/Last sold at\s*₹1,232/);
+    expect(rooms).toHaveTextContent(/ARR\s*₹1,232/);
     expect(within(rooms).getByText('Sold out')).toBeInTheDocument();
     expect(rooms).not.toHaveTextContent(/revenue/i);
     // The prices table is unchanged.

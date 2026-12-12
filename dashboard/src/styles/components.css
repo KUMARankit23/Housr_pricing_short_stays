@@ -393,7 +393,7 @@ article > .card-cover { margin:-20px -20px 16px; }
 aside[aria-label="Primary navigation"] { background:linear-gradient(180deg, var(--bg-surface-1) 0%, color-mix(in srgb, var(--bg-surface-1) 92%, var(--brand-blush)) 100%); }
 .app-topbar h1 { letter-spacing:-.015em; }
 
-/* Competitors tab: our rooms for the night (bookings sheet): total, available, sold, last sold price. */
+/* Competitors tab: our rooms for the night (bookings sheet): total, available, sold, ARR. */
 .rooms-band { margin:12px 16px 4px; padding:10px 14px; border-radius:var(--radius-md); border:1px solid var(--border-default); background:var(--bg-canvas); }
 .rooms-band[data-soldout] { border-color:var(--danger-border); background:var(--danger-bg); }
 .rooms-band-empty { font-size:var(--text-sm); color:var(--text-muted); border-style:dashed; }

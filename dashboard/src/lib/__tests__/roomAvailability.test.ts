@@ -83,7 +83,7 @@ describe('room availability (bookings sheet, availability tab)', () => {
     expect(roomsFor(data, 'Housr Malibu Town', '2026-12-13')).toMatchObject({ total: null, available: 5, sold: null });
   });
 
-  it('last sold price: that night\'s average price, else the latest earlier night that has one', () => {
+  it('ARR: that night\'s average room rate, else the latest earlier night that has one', () => {
     expect(roomsFor(data, 'Housr Malibu Town', '2026-12-11')).toMatchObject({ lastPrice: 1421, lastPriceNight: '2026-12-11' });
     expect(roomsFor(data, 'Housr Malibu Town', '2026-12-12')).toMatchObject({ lastPrice: 1680, lastPriceNight: '2026-12-12' });
     // Wakad has no price on 12 Dec: the 11 Dec price, marked with its night.

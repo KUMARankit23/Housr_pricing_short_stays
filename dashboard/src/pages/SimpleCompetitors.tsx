@@ -29,7 +29,7 @@ type Opened = { kind: 'us'; property: string } | { kind: 'hotel'; competitor: Co
  * Tab 2: for each Housr property, our price and the nearby hotels' prices on MakeMyTrip and
  * Goibibo for the same night. Green = cheapest in that column. Click a hotel for more.
  * It also shows our rooms for that night from the bookings sheet: total, available, sold and the
- * average price they last sold at, with a "Sold out" tag when none is available.
+ * ARR (average room rate), with a "Sold out" tag when none is available.
  */
 export const SimpleCompetitors: React.FC = () => {
   const { competitors, rules, prices, loading, error, reload } = useCompSets();
@@ -69,7 +69,7 @@ export const SimpleCompetitors: React.FC = () => {
   return (
     <div className="simple-page">
       <StayDateBar records={dated} loading={loading} nightOnly />
-      <p className="simple-note">Price for 1 night, with taxes, on the same website. Our property is on top. Green = cheapest in that column. Click a hotel to see more. Our rooms (total, available, sold, last sold price) come from the bookings sheet{rooms.checkedAt ? `, checked ${rooms.checkedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}` : ''}.</p>
+      <p className="simple-note">Price for 1 night, with taxes, on the same website. Our property is on top. Green = cheapest in that column. Click a hotel to see more. Our rooms (total, available, sold, ARR) come from the bookings sheet{rooms.checkedAt ? `, checked ${rooms.checkedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}` : ''}.</p>
 
       {error && (
         <div className="simple-alert" role="alert">

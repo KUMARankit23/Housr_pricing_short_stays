@@ -3,7 +3,7 @@ import { formatInr, type RoomsNight } from '../../lib/roomAvailability';
 
 /**
  * Our rooms for the chosen night, inside a property card on the Competitors tab (bookings sheet):
- * total, available, sold and the average price they last sold at. "Sold out" when none is available.
+ * total, available, sold and ARR (average room rate the rooms sold at). "Sold out" when none is available.
  */
 export function RoomsBand({ rooms, night }: { rooms: RoomsNight | null; night: string }) {
   if (!rooms) {
@@ -15,7 +15,7 @@ export function RoomsBand({ rooms, night }: { rooms: RoomsNight | null; night: s
     { label: 'Total', value: rooms.total == null ? '—' : String(rooms.total) },
     { label: 'Available', value: rooms.available == null ? '—' : String(rooms.available) },
     { label: 'Sold', value: rooms.sold == null ? '—' : String(rooms.sold) },
-    { label: 'Last sold at', value: formatInr(rooms.lastPrice), note: priceNote }
+    { label: 'ARR', value: formatInr(rooms.lastPrice), note: priceNote }
   ];
   return (
     <div className="rooms-band" data-soldout={soldOut || undefined} role="group" aria-label={`Our rooms on ${formatDay(night)}`}>
