@@ -4,9 +4,14 @@ import userEvent from '@testing-library/user-event';
 import App from '../App';
 import { freezeDate, standardApi } from '../test/fixtures';
 import { callsTo, mockApi } from '../test/api';
-import { MAIN_TABS, MORE_PAGES, PAGES, type PageId } from '../lib/pageMeta';
+import { HOME_PAGE, MAIN_TABS, MORE_PAGES, PAGES, type PageId } from '../lib/pageMeta';
 
 const title = (id: PageId) => PAGES[id].title;
+/** Home's heading is the night: the tests run on "tonight". */
+const HOME_TITLE = 'Tonight';
+/** The list of other pages in the sidebar (open it with the More button first). */
+const moreList = () => within(screen.getByRole('navigation', { name: 'More pages' }).querySelector<HTMLElement>('.hb-morelist')!);
+const pageLink = (id: PageId) => moreList().getByRole('button', { name: new RegExp(`^${PAGES[id].label}`) });
 
 function setup(api: Record<string, unknown> = standardApi()) {
   freezeDate();
@@ -28,10 +33,10 @@ describe('App authentication states', () => {
     expect(screen.getByText('The server is not set up yet. Ask the admin to check the backend settings.')).toBeInTheDocument();
     mockApi(standardApi());
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Prices' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: HOME_TITLE })).toBeInTheDocument();
   });
 
-  it('signs in with ID and password in one step and lands on the Prices tab (home)', async () => {
+  it('signs in with ID and password in one step and lands on Home', async () => {
     let authed = false;
     const user = setup({
       ...standardApi(),
@@ -42,8 +47,8 @@ describe('App authentication states', () => {
     await user.type(screen.getByLabelText('Password'), 'pw');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(screen.queryByText(/authenticator/i)).not.toBeInTheDocument();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Prices' })).toBeInTheDocument();
-    expect(window.location.hash).toBe('#prices');
+    expect(await screen.findByRole('heading', { level: 1, name: HOME_TITLE })).toBeInTheDocument();
+    expect(window.location.hash).toBe(`#${HOME_PAGE}`);
   });
 
   it('returns to sign-in when a data call gets 401 (expired session)', async () => {
@@ -72,6 +77,8 @@ describe('App authentication states', () => {
 describe('App global filters (property search and city)', () => {
   it('narrows every page to the chosen property until cleared', async () => {
     window.sessionStorage.removeItem('housr-property-filter');
+    // The property search sits in the header of the tables; Home has its own search box.
+    window.location.hash = 'prices';
     const user = setup();
     const main = () => screen.getByRole('main');
     await waitFor(() => expect(main()).toHaveTextContent('Housr Banjara'));
@@ -128,32 +135,32 @@ describe('App global filters (property search and city)', () => {
 describe('App navigation', () => {
   it('opens every tab and every More page with exactly one h1 and syncs the hash', async () => {
     const user = setup();
-    await screen.findByRole('heading', { level: 1, name: 'Prices' });
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    const tabs = within(nav).getAllByRole('button').filter(b => b.classList.contains('main-tab') && !b.hasAttribute('aria-haspopup'));
-    for (const [i, id] of MAIN_TABS.entries()) {
-      await user.click(tabs[i]);
+    await screen.findByRole('heading', { level: 1, name: HOME_TITLE });
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    // Home shows the other pages under "More" in the sidebar; the list stays open while moving around.
+    await user.click(screen.getByRole('button', { name: 'More', expanded: false }));
+    for (const id of [...MAIN_TABS, ...MORE_PAGES]) {
+      await user.click(pageLink(id));
       expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title(id));
-      expect(tabs[i]).toHaveAttribute('aria-current', 'page');
-      expect(window.location.hash).toBe(`#${id}`);
-    }
-    for (const id of MORE_PAGES) {
-      await user.click(within(nav).getByRole('button', { name: /More|^[^:]+$/, expanded: false }));
-      await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: new RegExp(`^${PAGES[id].label}`) }));
-      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title(id));
+      expect(pageLink(id)).toHaveAttribute('aria-current', 'page');
+      // Some pages add their own settings after the name ("#pricing?pageSize=25").
+      expect(window.location.hash.split('?')[0]).toBe(`#${id}`);
     }
     expect(window.location.hash).toBe('#settings');
+    // "Home" in the list leads back.
+    await user.click(moreList().getByRole('button', { name: 'Home' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(HOME_TITLE);
+    expect(window.location.hash).toBe(`#${HOME_PAGE}`);
   });
 
-  it('opens the page named in the hash, falls back to Prices, follows hashchange', async () => {
+  it('opens the page named in the hash, falls back to Home, follows hashchange', async () => {
     window.location.hash = 'ratings';
     setup();
     expect(await screen.findByRole('heading', { level: 1, name: title('ratings') })).toBeInTheDocument();
     window.location.hash = 'nope';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Prices'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(HOME_TITLE));
   });
 
   it('goes to the data log from "View all" on Price charts', async () => {
@@ -173,36 +180,36 @@ describe('App navigation', () => {
     await waitFor(() => expect(window.location.hash).toBe('#overview'));
   });
 
-  it('Back returns to the previous page; a page opened directly goes back to Prices', async () => {
+  it('Back returns to the previous page; from the first page it leads Home', async () => {
     const user = setup();
-    await screen.findByRole('heading', { level: 1, name: 'Prices' });
+    await screen.findByRole('heading', { level: 1, name: HOME_TITLE });
     expect(screen.queryByRole('button', { name: /^Back to/ })).not.toBeInTheDocument();
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    await user.click(within(nav).getByText('Competitors'));
-    await user.click(within(nav).getByText('Reviews'));
+    await user.click(screen.getByRole('button', { name: 'More', expanded: false }));
+    await user.click(pageLink('comps'));
+    await user.click(pageLink('reviews'));
     await user.click(await screen.findByRole('button', { name: 'Back to Competitors' }));
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title('comps')));
-    await user.click(await screen.findByRole('button', { name: 'Back to Prices' }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Prices'));
+    await user.click(await screen.findByRole('button', { name: 'Back to Home' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(HOME_TITLE));
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Back to/ })).not.toBeInTheDocument());
   });
 
-  it('a page opened from a link has Back to Prices', async () => {
+  it('a page opened from a link has Back to Home', async () => {
     window.location.hash = 'logs';
     const user = setup();
-    await user.click(await screen.findByRole('button', { name: 'Back to Prices' }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Prices'));
-    expect(window.location.hash).toBe('#prices');
+    await user.click(await screen.findByRole('button', { name: 'Back to Home' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(HOME_TITLE));
+    expect(window.location.hash).toBe(`#${HOME_PAGE}`);
   });
 
-  it('Home goes to the Prices tab from anywhere and clears the city', async () => {
+  it('the logo goes Home from anywhere and clears the city', async () => {
     window.location.hash = 'logs';
     const user = setup();
     await screen.findByRole('heading', { level: 1, name: title('logs') });
     await user.click(within(screen.getByRole('group', { name: 'Choose a city' })).getByRole('button', { name: /^Pune/ }));
-    await user.click(screen.getByRole('button', { name: /^Home/ }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Prices'));
-    expect(window.location.hash).toBe('#prices');
+    await user.click(screen.getByRole('button', { name: 'Housr home' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(HOME_TITLE));
+    expect(window.location.hash).toBe(`#${HOME_PAGE}`);
     expect(within(screen.getByRole('group', { name: 'Choose a city' })).getByRole('button', { name: /^All cities/ })).toHaveAttribute('aria-pressed', 'true');
   });
 

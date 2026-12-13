@@ -3,11 +3,13 @@
  * page" tips. Written in plain words (a 12-year-old should understand every line).
  * Presentation only: nothing here changes what a page loads or computes.
  *
- * Layout (11 Dec 2026): three big, simple tabs (MAIN_TABS): Prices, Competitors, Reviews. They
- * show only properties and prices (or stars). Every chart, analysis and setup page sits in the
- * "More" menu (MORE_GROUPS).
+ * Layout (13 Dec 2026): Home is one page with everything about one night (tiles, one row per
+ * property, the chosen property's scoreboard). The three simple tables (MAIN_TABS: Prices,
+ * Competitors, Reviews) and every chart, analysis and setup page (MORE_GROUPS) sit under "More"
+ * in the sidebar.
  */
 export const PAGE_IDS = [
+  'home',
   'prices',
   'comps',
   'reviews',
@@ -48,8 +50,8 @@ export type BannerPhoto = 1 | 2 | 3 | 4 | 5 | 6;
 export const bannerUrl = (n: BannerPhoto) => `/brand/banners/housr-${n}.webp`;
 
 /** The page shown when none is chosen. */
-export const HOME_PAGE: PageId = 'prices';
-/** The three everyday tabs, left to right. */
+export const HOME_PAGE: PageId = 'home';
+/** The three simple tables (first group under "More"). */
 export const MAIN_TABS: PageId[] = ['prices', 'comps', 'reviews'];
 /** Everything else, in the "More" menu, in groups. */
 export const MORE_GROUPS: { title: string; pages: PageId[] }[] = [
@@ -59,6 +61,12 @@ export const MORE_GROUPS: { title: string; pages: PageId[] }[] = [
 export const MORE_PAGES: PageId[] = MORE_GROUPS.flatMap(g => g.pages);
 
 export const PAGES: Record<PageId, PageMeta> = {
+  home: {
+    id: 'home', label: 'Home', title: 'Tonight', hint: 'Everything about one night',
+    description: 'prices, nearby hotels, rooms and guest rating for one night.',
+    banner: 1, bannerProperty: 'Housr 78 Madhapur',
+    takeaways: ['Pick a night on the left.', 'Click a property to see its numbers on the right.']
+  },
   prices: {
     id: 'prices', label: 'Prices', title: 'Prices', hint: 'What we cost',
     description: 'the price of one night at each property.',
@@ -174,7 +182,7 @@ export function isPageId(value: string): value is PageId {
   return (PAGE_IDS as readonly string[]).includes(value);
 }
 
-/** The page a location hash points at ("#overview?property=…" → "overview"); unknown → the Prices tab. */
+/** The page a location hash points at ("#overview?property=…" → "overview"); unknown → Home. */
 export function pageFromHash(hash: string): PageId {
   const id = hash.replace(/^#/, '').split('?')[0];
   return isPageId(id) ? id : HOME_PAGE;
