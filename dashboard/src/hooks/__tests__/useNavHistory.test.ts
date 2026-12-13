@@ -26,21 +26,21 @@ describe('pageMeta', () => {
     }
   });
 
-  it('has three main tabs and puts every other page under More, once', () => {
+  it('has Home, three simple tables and every other page under More, once', () => {
     expect(MAIN_TABS).toEqual(['prices', 'comps', 'reviews']);
     expect(MAIN_TABS.map(id => PAGES[id].label)).toEqual(['Prices', 'Competitors', 'Reviews']);
     expect(MORE_PAGES).toEqual(MORE_GROUPS.flatMap(g => g.pages));
-    expect([...MAIN_TABS, ...MORE_PAGES].sort()).toEqual([...PAGE_IDS].sort());
+    expect([HOME_PAGE, ...MAIN_TABS, ...MORE_PAGES].sort()).toEqual([...PAGE_IDS].sort());
     expect(new Set(MORE_PAGES).size).toBe(MORE_PAGES.length);
     expect(MORE_GROUPS.map(g => g.title)).toEqual(['Charts & analysis', 'Data & setup']);
   });
 
-  it('reads the page from a hash; unknown or empty → the Prices tab (home)', () => {
-    expect(HOME_PAGE).toBe('prices');
+  it('reads the page from a hash; unknown or empty → Home', () => {
+    expect(HOME_PAGE).toBe('home');
     expect(pageFromHash('#overview?property=A')).toBe('overview');
     expect(pageFromHash('#ratings')).toBe('ratings');
     expect(pageFromHash('#comps')).toBe('comps');
-    expect(pageFromHash('#nope')).toBe('prices');
-    expect(pageFromHash('')).toBe('prices');
+    expect(pageFromHash('#nope')).toBe('home');
+    expect(pageFromHash('')).toBe('home');
   });
 });

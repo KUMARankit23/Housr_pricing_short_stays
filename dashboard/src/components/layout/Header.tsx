@@ -23,6 +23,8 @@ interface HeaderProps {
   onSignOut?: () => void;
   /** Go to the home page (the Prices tab). Home also resets the city, property and night. */
   onHome?: () => void;
+  /** Inside the sidebar shell: only Back, the title and the search. The sidebar holds the rest. */
+  compact?: boolean;
 }
 
 function useClock(): string {
@@ -35,7 +37,7 @@ function useClock(): string {
   return now;
 }
 
-export const Header: React.FC<HeaderProps> = ({ title, beta = false, status, back, showSearch = false, onRefresh, onSignOut, onHome }) => {
+export const Header: React.FC<HeaderProps> = ({ title, beta = false, status, back, showSearch = false, onRefresh, onSignOut, onHome, compact = false }) => {
   const { theme, toggleTheme } = useTheme();
   const clock = useClock();
   const filter = usePropertyFilter();
@@ -64,7 +66,7 @@ export const Header: React.FC<HeaderProps> = ({ title, beta = false, status, bac
     <header className="app-topbar sticky top-0 z-30">
       {/* Logo, Back and the page title; the actions sit on the right. */}
       <div className="mx-auto flex min-h-16 w-full max-w-[var(--content-max)] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 sm:flex-nowrap sm:px-6 lg:px-8">
-          {onHome ? (
+          {compact ? null : onHome ? (
             <button type="button" onClick={goHome} className="logo-home order-1 flex shrink-0 items-center" aria-label="Housr home" title="Home">
               <HousrLogo height={26} />
             </button>
@@ -98,6 +100,7 @@ export const Header: React.FC<HeaderProps> = ({ title, beta = false, status, bac
 
         <div className="order-2 ml-auto flex shrink-0 items-center gap-2 sm:order-3">
           {showSearch && <PropertySearch />}
+          {!compact && (<>
           {status ?? (
             <span className="header-pill hidden lg:inline-flex" title="New prices load by themselves every minute while this page is open.">
               <span aria-hidden="true" className="live-dot" />
@@ -121,6 +124,7 @@ export const Header: React.FC<HeaderProps> = ({ title, beta = false, status, bac
           <button type="button" onClick={handleSignOut} aria-label="Sign out" title="Sign out" className="header-icon-btn">
             <LogOut aria-hidden="true" size={16} />
           </button>
+          </>)}
         </div>
       </div>
     </header>
