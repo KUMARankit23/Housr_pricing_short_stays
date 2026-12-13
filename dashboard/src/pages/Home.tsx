@@ -14,7 +14,8 @@ import type { PriceCell } from '../lib/simpleView';
 import type { Competitor } from '../lib/compAnalytics';
 import type { PageId } from '../lib/pageMeta';
 import { formatINR } from '../lib/format';
-import { formatDay, relativeDayLabel } from '../lib/stayDate';
+import { formatDay, formatShortDay, relativeDayLabel } from '../lib/stayDate';
+import { formatInr } from '../lib/roomAvailability';
 
 /** One price in the list: the lowest of the three is green; anything that is not a price is small and grey. */
 const ListPrice: React.FC<{ cell: PriceCell; low: boolean }> = ({ cell, low }) => {
@@ -37,11 +38,24 @@ const RoomsCell: React.FC<{ row: HomeRow }> = ({ row }) => {
   );
 };
 
+/** ARR: the average price the rooms sold at (bookings sheet), with its night when it is from an earlier one. */
+const ArrCell: React.FC<{ row: HomeRow; night: string }> = ({ row, night }) => {
+  const rooms = row.rooms;
+  if (!rooms || rooms.lastPrice == null) return <span className="hb-pc hb-pc-na">—</span>;
+  const earlier = rooms.lastPriceNight && rooms.lastPriceNight !== night ? rooms.lastPriceNight : null;
+  return (
+    <span className="hb-arr">
+      <span className="hb-pc">{formatInr(rooms.lastPrice)}</span>
+      {earlier && <small>on {formatShortDay(earlier)}</small>}
+    </span>
+  );
+};
+
 type Opened = { kind: 'price' } | { kind: 'hotel'; competitor: Competitor };
 
 /**
  * Home: everything about tonight on one page. Four tiles on top, one row per property (its price
- * on our website, MakeMyTrip and Goibibo, how it compares with nearby hotels, rooms sold), and
+ * on our website, MakeMyTrip and Goibibo, how it compares with nearby hotels, rooms sold, ARR), and
  * the chosen property's scoreboard on the right. Same numbers as the Prices, Competitors and
  * Reviews tables, which stay under "More".
  */
@@ -146,6 +160,7 @@ export const Home: React.FC<{ onOpenPage: (page: PageId) => void }> = ({ onOpenP
             {HOME_SITES.map(s => <span key={s.id} className="hb-r">{s.label}</span>)}
             <span>Vs nearby hotels</span>
             <span>Rooms sold</span>
+            <span className="hb-r" title="ARR: the average price of the rooms sold">ARR</span>
           </div>
           {rows.map(row => (
             <button
@@ -167,13 +182,14 @@ export const Home: React.FC<{ onOpenPage: (page: PageId) => void }> = ({ onOpenP
               ))}
               <span className="hb-c-near"><NearbyPill status={row.nearby[0]} /></span>
               <span className="hb-c-rooms" data-l="Rooms"><RoomsCell row={row} /></span>
+              <span className="hb-c-arr" data-l="ARR"><ArrCell row={row} night={stay.night} /></span>
             </button>
           ))}
           {!rows.length && (
             <p className="hb-empty">{loading && !records.length ? 'Loading prices…' : 'No properties to show.'}</p>
           )}
         </section>
-        <p className="hb-legend">Price for 1 night, with taxes. Green = lowest of the three sites. Nearby hotels are compared on MakeMyTrip.</p>
+        <p className="hb-legend">Price for 1 night, with taxes. Green = lowest of the three sites. Nearby hotels are compared on MakeMyTrip. ARR = average price of the rooms sold.</p>
       </div>
 
       {selected && (

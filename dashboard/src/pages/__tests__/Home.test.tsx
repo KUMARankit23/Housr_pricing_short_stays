@@ -109,6 +109,9 @@ describe('Home ("Tonight")', () => {
     expect(wakad.querySelector('[data-low]')).toHaveTextContent('₹2,000');
     expect(wakad).toHaveTextContent('We are cheapest');
     expect(wakad).toHaveTextContent('30 of 35');
+    // ARR = the average price the rooms sold at; Wakad's is from the night before, so it says which.
+    expect(medanta.querySelector('.hb-c-arr')).toHaveTextContent('₹1,232');
+    expect(wakad.querySelector('.hb-c-arr')).toHaveTextContent('₹1,700on 7 Dec');
   });
 
   it('a click shows that property on the right: prices, nearby hotels on both sites, rooms', async () => {
@@ -174,6 +177,7 @@ describe('Home ("Tonight")', () => {
     renderHome(null);
     await waitFor(() => expect(rowOf('Housr 38 Medanta')).toHaveTextContent('₹1,792'));
     await waitFor(() => expect(board('Housr Wakad')).toHaveTextContent('Rooms could not be loaded.'));
+    expect(rowOf('Housr 38 Medanta').querySelector('.hb-c-arr')).toHaveTextContent('—');
     expect(tile('Rooms sold')).toHaveTextContent('—');
   });
 });
