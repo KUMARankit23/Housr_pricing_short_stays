@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, LogOut, Moon, RefreshCw, Sun } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Home, LayoutGrid, LogOut, Moon, RefreshCw, Sun } from 'lucide-react';
 import { HousrLogo } from '../brand/HousrLogo';
 import { BetaBadge } from '../ui/BetaBadge';
 import { useTheme } from '../../hooks/useTheme';
@@ -87,6 +87,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
         <span>Short stays</span>
       </button>
 
+      {/* Always in view, on every page: back to Home (tonight, all cities, all properties). */}
+      <button
+        type="button"
+        className="hb-home"
+        onClick={goHome}
+        aria-current={onMorePage ? undefined : 'page'}
+        title="Home: tonight, all cities"
+      >
+        <Home aria-hidden="true" size={16} />
+        <span>Home</span>
+      </button>
+
       <div className="hb-side-label">
         <span>Night</span>
         {tag && <span className="hb-pill hb-pill-bad">{tag}</span>}
@@ -132,11 +144,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
         </button>
         {moreOpen && (
           <div className="hb-morelist">
-            {onMorePage && (
-              <button type="button" className="hb-morelink" onClick={() => { setMoreOpen(false); onPageChange(HOME_PAGE); }}>
-                {PAGES[HOME_PAGE].label}
-              </button>
-            )}
             {MORE_LIST.map(group => (
               <div key={group.title} role="group" aria-label={group.title}>
                 <p className="hb-moregroup">{group.title}</p>
@@ -166,7 +173,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
         <div className="hb-status" role="status" title="The newest price saved. New prices load by themselves every minute.">
           <i aria-hidden="true" data-stale={stale || last == null || undefined} />
           <span>
-            <b>{lastDate ? `Checked ${clock.format(lastDate)}` : loading ? 'Loading…' : 'Not checked yet'}</b>
+            <b>{lastDate ? <><span className="hb-status-word">Checked </span>{clock.format(lastDate)}</> : loading ? 'Loading…' : 'Not checked yet'}</b>
             {lastDate && <small>{checkedToday ? 'Today, ' : ''}{dayMonth.format(lastDate)}</small>}
           </span>
         </div>

@@ -148,10 +148,13 @@ describe('App navigation', () => {
       expect(window.location.hash.split('?')[0]).toBe(`#${id}`);
     }
     expect(window.location.hash).toBe('#settings');
-    // "Home" in the list leads back.
-    await user.click(moreList().getByRole('button', { name: 'Home' }));
+    // The Home button is in the sidebar on every page and leads back.
+    const home = screen.getByRole('button', { name: 'Home' });
+    expect(home).not.toHaveAttribute('aria-current');
+    await user.click(home);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(HOME_TITLE);
     expect(window.location.hash).toBe(`#${HOME_PAGE}`);
+    expect(screen.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('opens the page named in the hash, falls back to Home, follows hashchange', async () => {
@@ -200,6 +203,16 @@ describe('App navigation', () => {
     await user.click(await screen.findByRole('button', { name: 'Back to Home' }));
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(HOME_TITLE));
     expect(window.location.hash).toBe(`#${HOME_PAGE}`);
+  });
+
+  it('the Home button is on every page and clears the city, like the logo', async () => {
+    window.location.hash = 'pricing';
+    const user = setup();
+    await screen.findByRole('heading', { level: 1, name: title('pricing') });
+    await user.click(within(screen.getByRole('group', { name: 'Choose a city' })).getByRole('button', { name: /^Pune/ }));
+    await user.click(screen.getByRole('button', { name: 'Home' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(HOME_TITLE));
+    expect(within(screen.getByRole('group', { name: 'Choose a city' })).getByRole('button', { name: /^All cities/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('the logo goes Home from anywhere and clears the city', async () => {
