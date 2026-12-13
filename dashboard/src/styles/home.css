@@ -128,6 +128,7 @@
 .hb-rm { display:flex; align-items:center; gap:8px; }
 .hb-meter { flex:0 0 30px; height:6px; border-radius:999px; background:var(--hb-soft2); overflow:hidden; }
 .hb-meter i { display:block; height:100%; border-radius:999px; background:var(--brand-purple); }
+.hb-rm-txt { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:0; }
 .hb-frac { font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .hb-frac small { font-size:12px; font-weight:600; color:var(--text-muted); }
 .hb-c-arr { display:flex; justify-content:flex-end; }
@@ -290,7 +291,6 @@ button.hb-nr:hover { background:var(--hb-soft); }
   .hb-pc-na { font-size:11px; text-align:left; }
   .hb-rm { min-height:20px; gap:6px; }
   .hb-meter { flex-basis:24px; }
-  .hb-rm .hb-pill { height:18px; padding:0 7px; font-size:10.5px; }
 
   .hb-detail { display:none; position:fixed; inset:0; z-index:80; max-height:none; border:0; border-radius:0; overflow:auto; }
   .hb-main[data-phone-open] .hb-detail { display:block; }

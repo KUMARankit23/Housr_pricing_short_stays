@@ -101,7 +101,8 @@ describe('Home ("Tonight")', () => {
     expect([...medanta.querySelectorAll('.hb-c-p')].map(c => c.textContent)).toEqual(['₹1,900', '₹1,792', '₹1,850']);
     expect(medanta.querySelector('[data-low]')).toHaveTextContent('₹1,792');
     await waitFor(() => expect(medanta).toHaveTextContent('1 hotel cheaper'));
-    await waitFor(() => expect(within(medanta).getByText('Sold out')).toBeInTheDocument());
+    // Sold out still says how many rooms were sold.
+    await waitFor(() => expect(medanta.querySelector('.hb-c-rooms')).toHaveTextContent('10 of 10Sold out'));
 
     const wakad = rowOf('Housr Wakad');
     // Goibibo was not read: the same estimate from MakeMyTrip as the Prices tab, in words.

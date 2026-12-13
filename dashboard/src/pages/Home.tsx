@@ -31,9 +31,11 @@ const RoomsCell: React.FC<{ row: HomeRow }> = ({ row }) => {
   return (
     <span className="hb-rm">
       <span className="hb-meter" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
-      {row.soldOut
-        ? <span className="hb-pill hb-pill-full">Sold out</span>
-        : <span className="hb-frac">{rooms.sold ?? '—'} <small>of {rooms.total ?? '—'}</small></span>}
+      {/* A sold-out property still says how many rooms it sold, with the tag under the count. */}
+      <span className="hb-rm-txt">
+        {(rooms.sold != null || !row.soldOut) && <span className="hb-frac">{rooms.sold ?? '—'} <small>of {rooms.total ?? '—'}</small></span>}
+        {row.soldOut && <span className="hb-pill hb-pill-full hb-pill-sm">Sold out</span>}
+      </span>
     </span>
   );
 };
