@@ -111,7 +111,7 @@ describe('Home ("Tonight")', () => {
     expect(wakad).toHaveTextContent('30 of 35');
   });
 
-  it('a click shows that property on the right: prices, nearby hotels in price order, rooms', async () => {
+  it('a click shows that property on the right: prices, nearby hotels on both sites, rooms', async () => {
     const { user } = renderHome();
     await screen.findByRole('heading', { level: 1, name: 'Tonight' });
     // The first property is open to begin with.
@@ -127,8 +127,18 @@ describe('Home ("Tonight")', () => {
     const chips = [...panel.querySelectorAll('.hb-chip')].map(c => c.textContent);
     expect(chips).toEqual(['Housr website₹1,900₹108 more', 'MakeMyTrip₹1,792Cheapest', 'Goibibo₹1,850₹58 more']);
 
-    const ladder = [...panel.querySelectorAll('.hb-ladder li')].map(li => li.textContent);
-    expect(ladder).toEqual(['1Windchime 853₹1,680₹112 cheaper', '2Housr on MakeMyTrip₹1,792', '3Gill Comfort Inn₹2,240₹448 more']);
+    // MakeMyTrip and Goibibo side by side, no switch: us on top, then the hotels by MakeMyTrip price.
+    const nearby = within(panel).getByRole('group', { name: /nearby hotels/i });
+    expect([...nearby.querySelectorAll('.hb-nr-head span')].map(h => h.textContent)).toEqual(['Hotel', 'MakeMyTrip', 'Goibibo']);
+    const lines = [...nearby.querySelectorAll('.hb-nr:not(.hb-nr-head)')];
+    expect(lines.map(l => l.textContent)).toEqual([
+      'HousrUs₹1,792₹1,850',
+      'Windchime 853₹1,680₹1,480–2,070estimate',   // Goibibo not read: estimated from MakeMyTrip
+      'Gill Comfort Inn₹2,240Sold out'
+    ]);
+    // Green = the lowest price in each column among that night's real prices.
+    expect([...nearby.querySelectorAll('[data-low]')].map(c => c.textContent)).toEqual(['₹1,850', '₹1,680']);
+    expect(within(panel).queryByRole('button', { name: 'Goibibo' })).not.toBeInTheDocument();
     expect(panel).not.toHaveTextContent('Closed Hotel');
     expect(panel).toHaveTextContent('1 hotel cheaper');
 
@@ -136,18 +146,11 @@ describe('Home ("Tonight")', () => {
     expect([...panel.querySelectorAll('.hb-tiles:not(.hb-tiles-3) .hb-tile')].map(t => t.textContent)).toEqual(['Total10', 'Sold10', 'Empty0', 'Average price of sold rooms₹1,232']);
   });
 
-  it('nearby hotels can be compared on Goibibo; a hotel and "Price details" open their panels', async () => {
+  it('a hotel and "Price details" open their panels', async () => {
     const { user } = renderHome();
     await user.click(await screen.findByRole('button', { name: 'Housr 38 Medanta: show details' }));
     const panel = board('Housr 38 Medanta');
-    await waitFor(() => expect(panel.querySelectorAll('.hb-ladder li')).toHaveLength(3));
-    await user.click(within(panel).getByRole('button', { name: 'Goibibo' }));
-    const ladder = [...panel.querySelectorAll('.hb-ladder li')].map(li => li.textContent);
-    // Only our Goibibo price was read that night: one hotel is an estimate, the other sold out.
-    expect(ladder[0]).toBe('1Housr on Goibibo₹1,850');
-    expect(ladder[1]).toMatch(/^–Windchime 853about ₹[\d,]+–[\d,]+ estimate$/);
-    expect(ladder[2]).toBe('–Gill Comfort InnSold out');
-    expect(within(panel).getByText('Not checked')).toBeInTheDocument();
+    await waitFor(() => expect(panel.querySelectorAll('.hb-nr:not(.hb-nr-head)')).toHaveLength(3));
 
     await user.click(within(panel).getByRole('button', { name: 'Windchime 853: see more' }));
     expect(screen.getByRole('dialog', { name: 'Windchime 853' })).toHaveTextContent('near Housr 38 Medanta');

@@ -166,38 +166,23 @@
 .hb-chip[data-none] { border-style:dashed; background:var(--bg-table-header); }
 .hb-chip[data-none] .hb-chip-v { font-size:13px; font-weight:700; color:var(--text-muted); letter-spacing:-.005em; line-height:25.2px; white-space:normal; }
 
-.hb-seg { display:flex; flex:1 0 100%; gap:2px; padding:3px; border-radius:10px; background:var(--hb-soft2); }
-.hb-seg button { border:0; background:transparent; color:var(--text-muted); font-size:12px; font-weight:700; padding:0 11px; height:24px; border-radius:7px; white-space:nowrap; flex:1 1 0; cursor:pointer; }
-.hb-seg button[aria-pressed="true"] { background:var(--bg-surface-1); color:var(--text-primary); box-shadow:0 1px 2px rgb(36 26 36 / .12); }
-
-.hb-ladder { display:flex; flex-direction:column; gap:2px; margin:0 -8px; padding:0; list-style:none; }
-.hb-lr { display:grid; grid-template-columns:20px minmax(0,1fr) 44px 56px 74px; column-gap:8px; align-items:center; width:100%; min-height:32px; padding:0 8px; border:0; border-radius:10px; background:transparent; text-align:left; color:inherit; font:inherit; }
-button.hb-lr { cursor:pointer; }
-button.hb-lr:hover { background:var(--hb-soft); }
-.hb-rk { width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:700; color:var(--text-muted); background:var(--hb-soft); }
-.hb-hn { font-size:13px; letter-spacing:-.005em; font-weight:500; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.hb-tr { height:8px; border-radius:999px; background:var(--hb-soft); }
-.hb-tr i { display:block; height:100%; border-radius:999px; background:var(--border-strong); }
-.hb-pr { text-align:right; font-size:13.5px; font-weight:700; font-variant-numeric:tabular-nums; }
-.hb-df { text-align:right; font-size:11px; font-weight:600; color:var(--text-muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
-.hb-df[data-less] { color:var(--danger-fg); font-weight:700; }
-.hb-st { grid-column:3 / 6; justify-self:end; font-size:12.5px; font-weight:600; color:var(--text-muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
-.hb-st small { font-size:11px; font-weight:600; }
-.hb-lr-us { background:var(--brand-mint); }
-.hb-lr-us .hb-hn { font-weight:800; color:var(--text-primary); }
-.hb-lr-us .hb-rk { background:var(--brand-teal); color:#fff; }
-.hb-lr-us .hb-tr { background:rgb(11 127 122 / .14); }
-.hb-lr-us .hb-tr i { background:var(--brand-teal); }
-.hb-lr-us .hb-pr { font-weight:800; color:var(--brand-teal); }
-.hb-lr-us[data-beaten] { background:var(--danger-bg); }
-.hb-lr-us[data-beaten] .hb-rk { background:var(--brand-coral); }
-.hb-lr-us[data-beaten] .hb-tr { background:rgb(211 47 69 / .14); }
-.hb-lr-us[data-beaten] .hb-tr i { background:var(--brand-coral); }
-.hb-lr-us[data-beaten] .hb-pr { color:var(--danger-fg); }
-.hb-lr-us[data-na] { background:var(--hb-soft); }
-.hb-lr-us[data-na] .hb-rk { background:var(--hb-faint); color:#fff; }
-.hb-lr[data-off] .hb-rk { background:transparent; color:var(--hb-faint); }
-.hb-lr[data-off] .hb-hn { color:var(--text-muted); }
+/* Nearby hotels: us and each hotel, MakeMyTrip and Goibibo side by side. */
+.hb-nearby { margin:0 -8px; }
+.hb-nr { display:grid; grid-template-columns:minmax(0,1fr) 84px 104px; column-gap:8px; align-items:center; width:100%; min-height:36px; padding:3px 8px; border:0; border-radius:10px; background:transparent; text-align:left; color:inherit; font:inherit; }
+button.hb-nr { cursor:pointer; }
+button.hb-nr:hover { background:var(--hb-soft); }
+.hb-nr .hb-r { display:flex; justify-content:flex-end; text-align:right; }
+.hb-nr-head { min-height:24px; font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
+.hb-nr-head .hb-r { padding-right:7px; }
+.hb-hn { font-size:13px; letter-spacing:-.005em; font-weight:500; line-height:1.3; color:var(--text-secondary); overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.hb-nr-us { background:var(--brand-lilac); margin-bottom:2px; }
+.hb-nr-us .hb-hn { font-weight:800; color:var(--text-primary); }
+.hb-us { margin-left:7px; padding:1px 7px; border-radius:999px; background:var(--brand-purple); color:#fff; font-size:10.5px; font-weight:700; vertical-align:1px; }
+.hb-nc { display:inline-flex; flex-direction:column; align-items:flex-end; font-variant-numeric:tabular-nums; }
+.hb-nc small { font-size:10.5px; font-weight:600; color:var(--text-muted); line-height:1.2; white-space:nowrap; }
+.hb-nc-old { font-size:12px; font-weight:600; color:var(--text-muted); line-height:1.25; padding-right:7px; white-space:nowrap; }
+.hb-nc-na { font-size:11px; font-weight:600; color:var(--text-muted); padding-right:7px; }
+.hb-nc > .hb-pill { margin-right:4px; }
 
 .hb-occ { display:flex; align-items:center; gap:12px; }
 .hb-occ .hb-bar { flex:1 1 auto; height:10px; }
@@ -226,7 +211,7 @@ button.hb-lr:hover { background:var(--hb-soft); }
   .hb-sec { padding:13px 16px 15px; }
   .hb-chip { padding:10px; }
   .hb-chip-v { font-size:19px; }
-  .hb-lr { grid-template-columns:20px minmax(0,1fr) 36px 54px 72px; column-gap:6px; }
+  .hb-nr { grid-template-columns:minmax(0,1fr) 80px 100px; column-gap:6px; }
   .hb-tile { padding:8px 9px 9px; }
 }
 /* Not wide enough for two panes: the scoreboard slides over from the right when a row is clicked. */
@@ -316,15 +301,8 @@ button.hb-lr:hover { background:var(--hb-soft); }
   .hb-chip { padding:10px; }
   .hb-chip-l { font-size:11px; }
   .hb-chip-v { font-size:19px; }
-  .hb-seg button { height:32px; font-size:13px; }
-  .hb-lr { grid-template-columns:20px minmax(0,1fr) auto; grid-template-areas:"rk hn pr" "rk tr df"; padding:8px 8px 9px; row-gap:5px; column-gap:10px; }
-  .hb-rk { grid-area:rk; align-self:start; }
-  .hb-hn { grid-area:hn; font-size:13.5px; }
-  .hb-tr { grid-area:tr; height:6px; }
-  .hb-pr { grid-area:pr; font-size:14px; }
-  .hb-df { grid-area:df; font-size:11.5px; }
-  .hb-st { grid-area:pr; grid-column:auto; }
-  .hb-lr[data-off], .hb-lr-us[data-na] { grid-template-areas:"rk hn pr"; }
+  .hb-nr { min-height:42px; }
+  .hb-hn { font-size:13.5px; }
   .hb-tiles { gap:6px; }
   .hb-tile { padding:8px 9px 9px; }
   .hb-tile dt { font-size:11px; }

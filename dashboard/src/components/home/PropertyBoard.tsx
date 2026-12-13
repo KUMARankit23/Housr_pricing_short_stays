@@ -1,13 +1,12 @@
-import { useState } from 'react';
 import { Check, ChevronLeft, MapPin } from 'lucide-react';
 import { PropertyPhoto } from '../brand/PropertyPhoto';
 import { CellNote } from '../simple/PriceTag';
-import { HOME_SITES, NEARBY_SITES, rangeText, type HomeRow, type NearbySite, type NearbyStatus } from '../../lib/homeBoard';
+import { HOME_SITES, NEARBY_SITES, rangeText, type HomeRow, type NearbyStatus } from '../../lib/homeBoard';
 import { type PriceCell } from '../../lib/simpleView';
 import { cellLink } from '../../lib/siteEstimate';
 import { RATING_SITES } from '../../lib/ratings';
 import { formatInr } from '../../lib/roomAvailability';
-import { formatINR } from '../../lib/format';
+import { fmtInt, formatINR } from '../../lib/format';
 import { formatDay } from '../../lib/stayDate';
 import type { Competitor } from '../../lib/compAnalytics';
 
@@ -24,14 +23,35 @@ export const NearbyPill: React.FC<{ status: NearbyStatus }> = ({ status }) => {
   return <span className="hb-pill hb-pill-bad"><i aria-hidden="true" />{status.count} {status.count === 1 ? 'hotel' : 'hotels'} cheaper</span>;
 };
 
-interface LadderLine {
+/** One line of the nearby-hotels table: us or a hotel, with its MakeMyTrip and Goibibo cells. */
+interface NearbyLine {
   key: string;
   name: string;
-  us: boolean;
-  cell: PriceCell;
-  from: string | null;
+  cells: [PriceCell, PriceCell];
+  from: [string | null, string | null];
   competitor?: Competitor;
 }
+
+/** A price read for the chosen night (not an older reading, an estimate or sold out). */
+const tonight = (line: NearbyLine, i: number) => {
+  const cell = line.cells[i];
+  return cell.kind === 'price' && !line.from[i] ? cell.amount : null;
+};
+
+/** One cell of the nearby-hotels table. */
+const NearbyCell: React.FC<{ line: NearbyLine; site: number; low: boolean }> = ({ line, site, low }) => {
+  const cell = line.cells[site];
+  const from = line.from[site];
+  if (cell.kind === 'price') {
+    return from
+      ? <span className="hb-nc hb-nc-old">{formatINR(cell.amount)}<small>on {formatDay(from)}</small></span>
+      : <span className="hb-nc"><span className="hb-pc" data-low={low || undefined}>{formatINR(cell.amount)}</span></span>;
+  }
+  // Narrow column: the range, with "estimate" under it (the list says "about ₹…").
+  if (cell.kind === 'range') return <span className="hb-nc hb-nc-old" title="Estimated from the MakeMyTrip price">{formatINR(cell.low)}–{fmtInt(cell.high)}<small>estimate</small></span>;
+  if (cell.kind === 'sold_out') return <span className="hb-nc"><span className="hb-pill hb-pill-sm">Sold out</span>{from && <small>on {formatDay(from)}</small>}</span>;
+  return <span className="hb-nc hb-nc-na">Not checked</span>;
+};
 
 interface PropertyBoardProps {
   row: HomeRow;
@@ -47,24 +67,21 @@ interface PropertyBoardProps {
 
 /** The right-hand scoreboard of one property: its three prices, nearby hotels, rooms and guest rating. */
 export const PropertyBoard: React.FC<PropertyBoardProps> = ({ row, night, roomsState, onBack, onPriceDetails, onHotel, onReviews }) => {
-  const [site, setSite] = useState<NearbySite>(0);
   const { property, cells, cheapest, cheapestSite, rooms } = row;
 
-  const ours = row.ours[site];
-  const lines: LadderLine[] = [
-    { key: 'us', name: `Housr on ${NEARBY_SITES[site].label}`, us: true, cell: ours, from: null },
-    ...row.hotels.map(h => ({ key: h.competitor.compId, name: h.competitor.competitor, us: false, cell: h.cells[site], from: h.from[site], competitor: h.competitor }))
-  ];
-  // Tonight's real prices first, cheapest on top; everything else keeps its order below.
-  const isPriced = (l: LadderLine) => l.cell.kind === 'price' && !l.from;
-  const amount = (l: LadderLine) => (l.cell.kind === 'price' ? l.cell.amount : 0);
-  const priced = lines.filter(isPriced).sort((a, b) => amount(a) - amount(b) || Number(b.us) - Number(a.us));
-  const rest = lines.filter(l => !isPriced(l) && !l.us);
-  // Our own row always shows: in its place by price, or on top when we have no price that night.
-  const ordered = isPriced(lines[0]) ? [...priced, ...rest] : [lines[0], ...priced, ...rest];
-  const rankOf = new Map(priced.map((l, i) => [l.key, i + 1]));
-  const top = Math.max(1, ...priced.map(amount));
-  const status = row.nearby[site];
+  // Us on top, then the hotels by tonight's MakeMyTrip price (then Goibibo); hotels without a price last.
+  const us: NearbyLine = { key: 'us', name: 'Housr', cells: row.ours, from: [null, null] };
+  const order = (line: NearbyLine) => tonight(line, 0) ?? tonight(line, 1) ?? Number.POSITIVE_INFINITY;
+  const hotels: NearbyLine[] = row.hotels
+    .map(h => ({ key: h.competitor.compId, name: h.competitor.competitor, cells: h.cells, from: h.from, competitor: h.competitor }))
+    .sort((a, b) => order(a) - order(b));
+  const lines = [us, ...hotels];
+  // Green = the lowest price in that column among tonight's prices (same rule as the Competitors table).
+  const lowest = NEARBY_SITES.map((_, i) => {
+    const amounts = lines.flatMap(l => { const v = tonight(l, i); return v == null ? [] : [v]; });
+    return amounts.length ? Math.min(...amounts) : null;
+  });
+  const status = row.nearby[0];
   const pct = rooms?.total ? Math.round(((rooms.sold ?? 0) / rooms.total) * 100) : null;
   const priceNote = rooms?.lastPriceNight && rooms.lastPriceNight !== night ? `on ${formatDay(rooms.lastPriceNight)}` : null;
 
@@ -114,54 +131,33 @@ export const PropertyBoard: React.FC<PropertyBoardProps> = ({ row, night, roomsS
         <div className="hb-sec-head">
           <h3>Nearby hotels</h3>
           <NearbyPill status={status} />
-          <div className="hb-seg" role="group" aria-label="Compare on">
-            {NEARBY_SITES.map((s, i) => (
-              <button key={s.id} type="button" aria-pressed={site === i} onClick={() => setSite(i as NearbySite)}>{s.label}</button>
-            ))}
-          </div>
         </div>
         {row.hotels.length === 0 ? (
           <p className="hb-empty-note">No nearby hotels added yet.</p>
         ) : (
-          <ol className="hb-ladder">
-            {ordered.map(line => {
-              const rank = rankOf.get(line.key);
-              const ranked = rank != null;
-              const diff = ranked && !line.us && ours.kind === 'price' ? amount(line) - ours.amount : null;
-              const beaten = line.us && status.kind === 'cheaper';
+          <div className="hb-nearby" role="group" aria-label="Our price and nearby hotels on MakeMyTrip and Goibibo">
+            <div className="hb-nr hb-nr-head" aria-hidden="true">
+              <span>Hotel</span>
+              {NEARBY_SITES.map(s => <span key={s.id} className="hb-r">{s.label}</span>)}
+            </div>
+            {lines.map(line => {
               const body = (
                 <>
-                  <span className="hb-rk">{rank ?? '–'}</span>
-                  <span className="hb-hn" title={line.name}>{line.name}</span>
-                  {ranked ? (
-                    <>
-                      <span className="hb-tr" aria-hidden="true"><i style={{ width: `${Math.round((amount(line) / top) * 100)}%` }} /></span>
-                      <span className="hb-pr">{formatINR(amount(line))}</span>
-                      <span className="hb-df" data-less={(diff ?? 0) < 0 || undefined}>
-                        {diff == null ? '' : diff === 0 ? 'same' : diff > 0 ? `${formatINR(diff)} more` : `${formatINR(-diff)} cheaper`}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="hb-st">
-                      {line.cell.kind === 'price' ? <>{formatINR(line.cell.amount)} <small>on {formatDay(line.from!)}</small></>
-                        : line.cell.kind === 'range' ? <>{rangeText(line.cell)} <small>estimate</small></>
-                          : line.cell.kind === 'sold_out' ? <span className="hb-pill hb-pill-sm">Sold out{line.from ? ` on ${formatDay(line.from)}` : ''}</span>
-                            : <small>Not checked</small>}
+                  <span className="hb-hn" title={line.name}>{line.name}{!line.competitor && <span className="hb-us">Us</span>}</span>
+                  {NEARBY_SITES.map((s, i) => (
+                    <span key={s.id} className="hb-r">
+                      <NearbyCell line={line} site={i} low={tonight(line, i) != null && tonight(line, i) === lowest[i]} />
                     </span>
-                  )}
+                  ))}
                 </>
               );
-              return (
-                <li key={line.key}>
-                  {line.competitor ? (
-                    <button type="button" className="hb-lr" data-off={!ranked || undefined} onClick={() => onHotel(line.competitor!)} aria-label={`${line.name}: see more`}>{body}</button>
-                  ) : (
-                    <div className="hb-lr hb-lr-us" data-beaten={beaten || undefined} data-na={!ranked || undefined}>{body}</div>
-                  )}
-                </li>
+              return line.competitor ? (
+                <button key={line.key} type="button" className="hb-nr" onClick={() => onHotel(line.competitor!)} aria-label={`${line.name}: see more`}>{body}</button>
+              ) : (
+                <div key={line.key} className="hb-nr hb-nr-us">{body}</div>
               );
             })}
-          </ol>
+          </div>
         )}
       </div>
 
