@@ -21,7 +21,7 @@ import { formatInr } from '../lib/roomAvailability';
 const ListPrice: React.FC<{ cell: PriceCell; low: boolean }> = ({ cell, low }) => {
   if (cell.kind === 'price') return <span className="hb-pc" data-low={low || undefined}>{formatINR(cell.amount)}</span>;
   if (cell.kind === 'range') return <span className="hb-pc hb-pc-na" title="Estimated from the MakeMyTrip price">{rangeText(cell)}</span>;
-  return <span className="hb-pc hb-pc-na">{cell.kind === 'sold_out' ? 'Sold out' : 'Not checked'}</span>;
+  return <span className="hb-pc hb-pc-na">{cell.kind === 'sold_out' ? 'Sold out' : cell.kind === 'not_listed' ? 'Not listed' : 'Not checked'}</span>;
 };
 
 const RoomsCell: React.FC<{ row: HomeRow }> = ({ row }) => {

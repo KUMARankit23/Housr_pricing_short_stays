@@ -1,0 +1,17 @@
+{
+  "name": "housr-camoufox-collector",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Collects Housr, MakeMyTrip, Goibibo and Google readings with Camoufox and saves them to the pricing sheet (replaces the Chrome extension's Run now).",
+  "license": "UNLICENSED",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "collect": "node bin/collect.js",
+    "dry-run": "node bin/collect.js --dry-run --verbose",
+    "login": "node bin/login.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "playwright-core": "1.62.0"
+  }
+}

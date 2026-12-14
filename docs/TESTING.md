@@ -10,7 +10,8 @@ How the project is tested, and the results of the full test pass on 8 Dec 2026.
 | Backend load | `npm run test:load --prefix backend` | manual, about 5 min |
 | Dashboard unit and component | `npm test --prefix dashboard` | 230 + 9 pass, 96.9 % line coverage |
 | Dashboard end to end | `npm run test:e2e --prefix dashboard` | 12 / 12 journeys (Chrome and Edge) |
-| Chrome extension | `node --test extension/test/` | 80 / 80 pass |
+| Extension run logic and page rules (shared with the collector) | `node --test extension/test/` | 80 / 80 pass |
+| Camoufox collector | `cd collectors/camoufox && npm ci && npm test` | 21 / 21 pass on 14 Dec 2026 (2 need a Chrome or Edge: set `CHROME_PATH`; CI has Chrome) |
 | Apps Script | `node apps_script/test/logic.test.js` and `node apps_script/test/chaos.test.js` | all checks pass |
 
 No suite needs network access or real secrets: the Apps Script and the OTA pages are stubbed.
@@ -39,7 +40,12 @@ No suite needs network access or real secrets: the Apps Script and the OTA pages
   - Sign-in, the tonight view, date ranges, filters, every CSV download, Ratings (all → city → property), and adding or editing properties.
   - Mobile and tablet layouts; going offline mid-session; session expiry; an accessibility smoke test.
 
-### Extension
+### Camoufox collector
+- The run loop with a fake clock: pacing, retries, block pauses, skipping pages already saved, dry runs, Ctrl+C.
+- Starting the Camoufox server and reading its endpoint; the browser glue against a real browser through a Playwright server (Chrome in CI).
+- Command-line options and settings.
+
+### Extension (run logic and page rules, shared with the collector)
 - Price parsers for Housr, MakeMyTrip and Goibibo. Sold-out and not-available pages are detected.
 - Manual runs (nothing starts without Run now), retries inside the 3-hour run window, Stop run, and a fake-clock simulation of the background worker.
 - Review extraction and stable review IDs.

@@ -53,7 +53,7 @@
   A.READY_QUIET_MS = 1000;           // price block present AND page unchanged this long -> read it
   A.READY_SETTLE_MAX_MS = 4000;      // a page that never goes quiet (carousels) is read this long after ready
   A.REVIEW_WAIT_MS = 30000;          // max wait for the review page after clicking the room
-  A.PRICE_READY_RX = /total for stay|taxes\s*&\s*fees\s*included|total amount to be paid|taxes\s*&\s*fees[\s\S]{0,70}?(?:BOOK THIS NOW|BOOK NOW|SELECT (?:ROOMS?|APARTMENTS?|VILLAS?|HOMES?|HOMESTAYS?|PROPERTY|PROPERTIES|UNITS?|BEDS?|COTTAGES?|STUDIOS?|SUITES?)|VIEW \d+ (?:ROOMS?|APARTMENTS?|VILLAS?|HOMES?|HOMESTAYS?|PROPERTY|PROPERTIES|UNITS?|BEDS?|COTTAGES?|STUDIOS?|SUITES?) OPTIONS?)|not available for (?:the )?selected dates|you just missed it|this property is sold out|no rooms available/i;
+  A.PRICE_READY_RX = /total for stay|taxes\s*&\s*fees\s*included|total amount to be paid|taxes\s*&\s*fees[\s\S]{0,70}?(?:BOOK THIS NOW|BOOK NOW|SELECT (?:ROOMS?|APARTMENTS?|VILLAS?|HOMES?|HOMESTAYS?|PROPERTY|PROPERTIES|UNITS?|BEDS?|COTTAGES?|STUDIOS?|SUITES?|COMBOS?)|VIEW \d+ (?:ROOMS?|APARTMENTS?|VILLAS?|HOMES?|HOMESTAYS?|PROPERTY|PROPERTIES|UNITS?|BEDS?|COTTAGES?|STUDIOS?|SUITES?) OPTIONS?|VIEW THIS COMBO)|not available for (?:the )?selected dates|you just missed it|this property is sold out|no rooms available/i;
   A.LOCK_STALE_MS = 3 * 60000;       // a run whose heartbeat is older than this is considered dead
   A.SITES = ["housr", "makemytrip", "goibibo"];
 

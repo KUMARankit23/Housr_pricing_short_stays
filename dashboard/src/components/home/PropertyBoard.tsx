@@ -65,6 +65,7 @@ const NearbyCell: React.FC<{ line: NearbyLine; site: number; low: boolean }> = (
   // Narrow column: the range, with "estimate" under it (the list says "about ₹…").
   if (cell.kind === 'range') return <span className="hb-nc hb-nc-old" title="Estimated from the MakeMyTrip price">{formatINR(cell.low)}–{fmtInt(cell.high)}<small>estimate</small></span>;
   if (cell.kind === 'sold_out') return <span className="hb-nc"><span className="hb-pill hb-pill-sm">Sold out</span>{from && <small>on {formatDay(from)}</small>}</span>;
+  if (cell.kind === 'not_listed') return <span className="hb-nc hb-nc-na" title="This hotel has no page on this site">Not listed</span>;
   return <span className="hb-nc hb-nc-na">Not checked</span>;
 };
 
@@ -128,7 +129,7 @@ export const PropertyBoard: React.FC<PropertyBoardProps> = ({ row, night, roomsS
               <div key={s.id} className="hb-chip" data-best={best || undefined} data-none={cell.kind !== 'price' || undefined}>
                 <span className="hb-chip-l">{s.label}</span>
                 <span className="hb-chip-v">
-                  {cell.kind === 'price' ? formatINR(cell.amount) : cell.kind === 'range' ? rangeText(cell) : cell.kind === 'sold_out' ? 'Sold out' : 'Not checked'}
+                  {cell.kind === 'price' ? formatINR(cell.amount) : cell.kind === 'range' ? rangeText(cell) : cell.kind === 'sold_out' ? 'Sold out' : cell.kind === 'not_listed' ? 'Not listed' : 'Not checked'}
                 </span>
                 <span className="hb-chip-s">
                   {best ? <><Check aria-hidden="true" size={12} strokeWidth={3} />Cheapest</>

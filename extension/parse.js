@@ -99,8 +99,9 @@
   // ---------------------------------------------------------------------------
   const NUM = String.raw`([\d,]+(?:\.\d+)?)`;
   // Apartments/homestays use other words (live 10 Dec 2026, Goibibo BluO: "VIEW 2 PROPERTY OPTIONS",
-  // "SELECT APARTMENT"). Keep in sync with A.PRICE_READY_RX in auto_core.js (a test checks this).
-  const ROOM_BUTTON = String.raw`(?:BOOK THIS NOW|BOOK NOW|SELECT (?:ROOMS?|APARTMENTS?|VILLAS?|HOMES?|HOMESTAYS?|PROPERTY|PROPERTIES|UNITS?|BEDS?|COTTAGES?|STUDIOS?|SUITES?)|VIEW \d+ (?:ROOMS?|APARTMENTS?|VILLAS?|HOMES?|HOMESTAYS?|PROPERTY|PROPERTIES|UNITS?|BEDS?|COTTAGES?|STUDIOS?|SUITES?) OPTIONS?)`;
+  // "SELECT APARTMENT"). Hostels sell bed "combos" (live 14 Dec 2026, MakeMyTrip Loop by Zolo:
+  // "VIEW THIS COMBO" on the headline, "SELECT COMBO" on each combo). Keep in sync with A.PRICE_READY_RX in auto_core.js (a test checks this).
+  const ROOM_BUTTON = String.raw`(?:BOOK THIS NOW|BOOK NOW|SELECT (?:ROOMS?|APARTMENTS?|VILLAS?|HOMES?|HOMESTAYS?|PROPERTY|PROPERTIES|UNITS?|BEDS?|COTTAGES?|STUDIOS?|SUITES?|COMBOS?)|VIEW \d+ (?:ROOMS?|APARTMENTS?|VILLAS?|HOMES?|HOMESTAYS?|PROPERTY|PROPERTIES|UNITS?|BEDS?|COTTAGES?|STUDIOS?|SUITES?) OPTIONS?|VIEW THIS COMBO)`;
   P.ROOM_BUTTON_SRC = ROOM_BUTTON;
   // MMT:  "₹ 3,200Per Night:\n\n₹ 1,588\n+ ₹ 192 taxes & fees\nBOOK THIS NOW"
   //       "₹ 3,200\n\n₹ 1,588\n\n+₹ 192 Taxes & Fees Per Night\n\nBook with ₹0\n\nBOOK NOW"
@@ -112,10 +113,16 @@
   // Goibibo: "This Property is Sold Out on Goibibo from 08 Dec - 09 Dec ... No Rooms Available"
   P.NOT_AVAILABLE_RX = /this property is sold out|(?:^|\n)\s*no rooms available\s*(?:\n|$)|not available for (?:the )?selected dates|you just missed it|sold\s*out for (?:your|selected|these) dates|no rooms? available for (?:your|selected|these) dates|(?:^|\n)\s*sold\s*out\s*(?:\n|$)/i;
 
+  // A hostel combo row puts the price BEFORE the struck price (live 14 Dec 2026, MakeMyTrip Loop by
+  // Zolo): "₹ 987\n₹ 2,304\n\n+ ₹ 118 taxes & fees per night\n\nSELECT COMBO". Only for combo rows:
+  // elsewhere the first amount is always the struck one.
+  const COMBO_END = /COMBOS?$/i;
   const roomOffers = (text, rx) => {
     const offers = [];
     for (const m of String(text || "").matchAll(rx)) {
-      const strike = P.parsePrice(m[1]), price = P.parsePrice(m[2]), taxes = P.parsePrice(m[3]);
+      let strike = P.parsePrice(m[1]), price = P.parsePrice(m[2]);
+      const taxes = P.parsePrice(m[3]);
+      if (strike != null && price != null && strike < price && COMBO_END.test(m[0])) [strike, price] = [price, strike];
       if (price == null || taxes == null || price < 100 || taxes < 0 || taxes > price) continue;
       offers.push({ strike: strike != null && strike > price ? strike : null, price, taxes });
     }

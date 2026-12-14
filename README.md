@@ -17,7 +17,8 @@ The dashboard puts it side by side: are we cheaper or dearer than the hotels aro
 1. [How it fits together](#how-it-fits-together)
 2. [Repository layout](#repository-layout)
 3. [Tech stack](#tech-stack)
-4. [The Chrome extension](#the-chrome-extension)
+4. [The Camoufox collector (price source)](#the-camoufox-collector-price-source)
+   - [The Chrome extension (retired)](#the-chrome-extension-retired)
    - [Scrapling collector (our booking pages)](#scrapling-collector-our-booking-pages)
 5. [Google Apps Script and the sheets](#google-apps-script-and-the-sheets)
 6. [The backend API](#the-backend-api)
@@ -37,10 +38,10 @@ The dashboard puts it side by side: are we cheaper or dearer than the hotels aro
 ```
                       ┌────────────────────────────── your laptop ───────────────────────────────┐
                       │                                                                           │
-  letsbook.me ◄───────┤  Chrome extension "Housr Price Recorder" (Manifest V3)                    │
-  makemytrip.com ◄────┤   • opens each hotel page in a normal Chrome tab, reads price + stars    │
+  letsbook.me ◄───────┤  Camoufox collector (collectors/camoufox, `npm run collect`)              │
+  makemytrip.com ◄────┤   • opens each hotel page in Camoufox (Firefox), reads price + stars     │
   goibibo.com ◄───────┤   • Google Maps place page for each property's Google stars             │
-  google.com/maps ◄───┤   • runs only when you press a button; paces itself to avoid blocks     │
+  google.com/maps ◄───┤   • runs only when you start it; paces itself to avoid blocks           │
                       │                         │ saves rows (HTTPS POST + token)                 │
                       └─────────────────────────┼─────────────────────────────────────────────────┘
                                                 ▼
@@ -53,7 +54,7 @@ The dashboard puts it side by side: are we cheaper or dearer than the hotels aro
              sign-in cookie                       sign-in, validation, 60 s cache, rate limits
 ```
 
-- The **extension** is the only part that visits MakeMyTrip, Goibibo, letsbook.me and Google. It runs on your computer, in your Chrome.
+- The **Camoufox collector** is the only part that visits MakeMyTrip, Goibibo, letsbook.me and Google. It runs on your computer. It replaces the Chrome extension, whose page rules, pacing and block handling it reuses unchanged from `extension/`.
 - **Apps Script** is the data layer: one web app in front of Google Sheets.
 - The **backend** is the only thing that talks to Apps Script for the dashboard, so the Apps Script token never reaches a browser.
 - The **dashboard** is a static React app on Vercel. Its `/api/*` calls are forwarded to the backend on the same domain.
@@ -64,7 +65,8 @@ The dashboard puts it side by side: are we cheaper or dearer than the hotels aro
 
 | Path | What it is |
 | --- | --- |
-| [`extension/`](extension) | Chrome extension (Manifest V3): run buttons, page loading, parsing, pacing, retries, saving |
+| [`collectors/camoufox/`](collectors/camoufox) | **The price collector**: our prices, competitors and Google stars with [Camoufox](https://github.com/daijro/camoufox), saved to the sheet |
+| [`extension/`](extension) | Retired Chrome extension. Its `parse.js`, `auto_core.js` and `scheduler.js` (page rules, run logic, pacing) are still used by the Camoufox collector |
 | [`collectors/scrapling/`](collectors/scrapling) | Python collector: our letsbook.me booking pages (price, taxes, total, sold out) with [Scrapling](https://github.com/D4Vinci/Scrapling), saved like the extension |
 | [`apps_script/`](apps_script) | `Code.gs`: the Google Apps Script web app over the spreadsheets, plus its tests |
 | [`backend/`](backend) | Express API: sign-in, validation, caching, rate limits, proxy to Apps Script |
@@ -76,7 +78,14 @@ The dashboard puts it side by side: are we cheaper or dearer than the hotels aro
 Inside each part:
 
 ```
-extension/
+collectors/camoufox/
+  bin/collect.js     the run command (options: --help); bin/login.js: optional MakeMyTrip/Goibibo sign-in
+  src/               browser.js (Camoufox server + page loading), run.js (run loop), report.js (log, CSV)
+  camoufox_server.py starts Camoufox as a Playwright server
+  scripts/setup.ps1  one-time setup on Windows
+  test/              run loop, browser glue and CLI tests
+
+extension/           (retired Chrome extension; its run logic and page rules are shared)
   manifest.json      permissions and host permissions
   background.js      service worker: starts runs, drains the queue, opens tabs, saves, retries
   auto_core.js       pure run logic: page lists, dates, parsing glue, Google matching, pacing policy
@@ -93,7 +102,7 @@ apps_script/
 backend/
   server.js / app.js routes, middleware, auth, cache
   lib/               appsScript client, read cache, password hashing, tokens, validation
-  scripts/           auth-setup, import-compsets, watch-extension
+  scripts/           auth-setup, import-compsets
   test/              API, security, chaos, cache, comp sets, room availability, load tests
 
 dashboard/src/
@@ -110,7 +119,7 @@ dashboard/src/
 
 | Layer | Technology |
 | --- | --- |
-| **Data capture** | Chrome extension, Manifest V3; plain JavaScript; `chrome.tabs`, `chrome.scripting`, `chrome.storage`, `chrome.alarms` |
+| **Data capture** | Camoufox (Firefox-based) started from Python as a Playwright server, driven from Node.js with `playwright-core`; page rules shared with the retired Chrome extension |
 | **Data store** | Google Sheets |
 | **Data API** | Google Apps Script web app (V8 runtime), token-protected |
 | **Backend** | Node.js ≥ 20, Express 4, `express-rate-limit`, `cookie-parser`, `cors`, `dotenv`; scrypt password hashing, signed session cookies |
@@ -122,21 +131,53 @@ dashboard/src/
 
 ---
 
-## The Chrome extension
+## The Camoufox collector (price source)
 
-**Housr Price Recorder.** Load it unpacked from `extension/`. It never runs by itself: you start each run from its popup.
+[`collectors/camoufox/`](collectors/camoufox) collects every reading: our prices on letsbook.me,
+MakeMyTrip and Goibibo, every competitor on MakeMyTrip, and Google stars. It saves the same rows to
+the same sheet through Apps Script, so the backend and dashboard need nothing else. It never runs by
+itself: you start each run from a terminal.
 
-### Run buttons
+It reuses the extension's page rules (`extension/parse.js`), run logic (`extension/auto_core.js`)
+and pacing (`extension/scheduler.js`) unchanged; only the browser part is new. Camoufox hides the
+signs of an automated browser, but every page still comes from your own connection, so the same
+pacing and block pauses apply (see [Avoiding blocks](#avoiding-blocks)).
 
-| Button | What it loads | Approx. time, sites rested | Within 3 h of a run |
+### Setup (once, Windows)
+
+Needs Node.js 20+ and Python 3.10+.
+
+```powershell
+cd collectors\camoufox
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+```
+
+It installs Camoufox and its browser, installs the matching `playwright-core`, and asks for the Apps
+Script URL and token if there is no `.env` (in `collectors\camoufox\` or `backend\`).
+
+### Runs
+
+| Command | What it loads | Approx. time, sites rested | Within 3 h of a run |
 | --- | --- | --- | --- |
-| **▶ Everything** | Our prices, then every competitor | ~1 h | ~1 h 25 min |
-| **▶ Our prices** | Our properties on letsbook.me and MakeMyTrip; Goibibo only on each property's weekly day | ~10 min | ~15 min |
-| **▶ Competitors** | Every comp set (15 sets, 85 hotels), on MakeMyTrip only | ~55 min | ~1 h 10 min |
-| **▶ Google stars** | The Google Maps place page of each property | ~10 min | same |
-| **■ Stop run** | Ends the current run; nothing already saved is lost | | |
+| `npm run collect` | Everything: our prices, every competitor, then Google stars | ~1 h 10 min | ~1 h 35 min |
+| `npm run collect -- --scope own` | Our properties on letsbook.me and MakeMyTrip; Goibibo only on each property's weekly day | ~10 min | ~15 min |
+| `npm run collect -- --scope comps` | Every comp set, on MakeMyTrip only | ~55 min | ~1 h 10 min |
+| `npm run collect -- --scope google` | The Google Maps place page of each property | ~10 min | same |
+| `npm run collect -- --dry-run …` | Reads the pages and writes a CSV to `output\`; saves nothing | | |
+| `Ctrl+C` | Ends the run; the page in flight finishes and captured rows are still saved | | |
 
-**Recommended routine:** one **▶ Everything** run a day, plus **▶ Google stars** whenever you like (it doesn't touch MakeMyTrip or Goibibo).
+`npm run collect -- --help` lists every option (`--limit`, `--sites`, `--checkin`, `--no-skip`, …).
+Each run writes a CSV of every reading to `collectors\camoufox\output\`; with `--no-skip` it also
+shows the sheet's reading for the same page next to the new one.
+
+**Recommended routine:** one `npm run collect` a day. Details: [collectors/camoufox/README.md](collectors/camoufox/README.md).
+
+### The Chrome extension (retired)
+
+The Chrome extension ("Housr Price Recorder") was the collector until Dec 2026. **Remove it from
+Chrome** (`chrome://extensions` → Remove) so the two never load the same sites at the same time:
+their pages would add up against the same block limits. The `extension/` folder stays because the
+collector uses its page rules, run logic and pacing, and its tests cover them.
 
 ### What one run does
 
@@ -149,7 +190,7 @@ dashboard/src/
    - **Normal pace:** used if no MakeMyTrip/Goibibo page was loaded in the last 3 hours. Pages start 30–45 s apart for both sites together.
    - **Safe pace:** used otherwise. Pages start 40–60 s apart.
    - letsbook.me and Google have their own, shorter gaps.
-3. **Loads one page at a time** in a background Chrome tab, for tonight → tomorrow (one night, IST).
+3. **Loads one page at a time** in a Camoufox tab, for tonight → tomorrow (one night, IST).
    - It adds the dates to the link and checks the page really shows them.
    - It waits for the price block, then reads the price, taxes, sold-out state and star rating (`parse.js`).
 4. **Saves each result** to Apps Script immediately.
@@ -159,7 +200,7 @@ dashboard/src/
 
 ### Avoiding blocks
 
-MakeMyTrip and Goibibo (one company, one bot protection) block traffic when too many pages come from one connection in a few hours. A block shows a blank "200-OK" page. The extension:
+MakeMyTrip and Goibibo (one company, one bot protection) block traffic when too many pages come from one connection in a few hours. A block shows a blank "200-OK" page. The collector:
 - loads fewer pages per run: since 12 Dec 2026, about 127 MakeMyTrip/Goibibo pages for Everything (competitors on MakeMyTrip only), down from 212;
 - keeps a steady pace, with both sites sharing one queue;
 - on a block, **pauses both sites for 30 min, then 45 min**, switches to the safe pace and slows down;
@@ -187,28 +228,28 @@ MakeMyTrip and Goibibo are one company. In our readings (3–12 Dec 2026) they s
 
 ### Google stars
 
-- The extension opens each property's Google Maps place page and reads the star rating and review count (no Google API).
+- The collector opens each property's Google Maps place page and reads the star rating and review count (no Google API).
 - A place is saved only if its name or website says Housr and its name/address matches the property.
 - Five properties whose Google name differs are **pinned to their Google place id** in `auto_core.js` (`A.GOOGLE_PLACES`).
 - A Google "unusual traffic" page stops Google for that run immediately.
 
-### The popup shows
+### The run shows
 
-- last run: saved, failed, pending retries;
-- whether the next run will use the normal or safe pace;
-- the last problem;
-- the list of failed pages.
+- each page as it is read, with the sheet's reading next to it when there is one;
+- at the end: priced, sold out, not read (with reasons), and the CSV path;
+- `collectors\camoufox\state\collector-state.json`: the last run's summary and errors, and when
+  MakeMyTrip/Goibibo last saw a page (which decides the next run's pace).
 
 ### Scrapling collector (our booking pages)
 
 [`collectors/scrapling/`](collectors/scrapling) reads each active property's **letsbook.me booking
 page** for a night and saves **room price, taxes, total with taxes or sold out** to the sheet,
 exactly as the extension saves a Housr-site reading (site `housr`, Raw + Summary), stamped with the
-time it was read. The dashboard shows it in the "Our site" column, and the extension then skips that
-page for the night. It uses the extension's own page rules: `tests/` runs the extension's
+time it was read. The dashboard shows it in the "Our site" column, and the Camoufox collector then
+skips that page for the night. It uses the extension's own page rules: `tests/` runs the extension's
 JavaScript and the Python on the same real page samples and requires the same answer.
 
-- Only our letsbook.me pages. MakeMyTrip and Goibibo stay with the extension.
+- Only our letsbook.me pages. MakeMyTrip, Goibibo and Google stay with the Camoufox collector.
 - One browser for the run, 4–6 s between pages (about 3.5 min for 15 properties). If letsbook.me
   blocks, the run stops.
 - Secrets from the environment or the backend `.env` (`--env-file`); never printed.
@@ -322,19 +363,11 @@ Across the app:
 ## Daily workflow
 
 1. **Morning (once a day)**
-   - In Chrome, open the extension and press **▶ Everything**.
-   - Keep Chrome open and the laptop awake until it finishes (~1 h; our own prices are done in the first ~10 min).
-   - Optionally press **▶ Google stars** before or after.
-2. **During the run (optional):** watch it live from a terminal (see below), or in the popup.
+   - In `collectors\camoufox`, run `npm run collect` (our prices, competitors and Google stars).
+   - Keep the laptop awake until it finishes (~1 h 10 min; our own prices are done in the first ~10 min).
+2. **During the run:** the terminal prints every page as it is read; `Ctrl+C` stops it.
 3. **On the dashboard:** check Prices, Competitors (rooms band and competitor prices) and Reviews.
 4. **Comp-set changes:** edit them in *More → Comp sets → Manage*, or import a full set with `backend/scripts/import-compsets.mjs` (see [docs/COMP_SETS.md](docs/COMP_SETS.md)).
-
-**Watch a run live from a terminal:**
-
-```bash
-# each price as it lands in the sheet, with progress and warnings
-node backend/scripts/watch-extension.mjs --every 15
-```
 
 ---
 
@@ -356,10 +389,9 @@ npm install
 npm run dev               # http://localhost:5177  (/api is proxied to the backend)
 ```
 
-**Chrome extension**
-1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select `extension/`.
-2. In the extension's **Settings**, enter the Apps Script web app URL and token.
-3. After changing extension files, press **reload** on the extension. Never do this during a run.
+**Camoufox collector**
+1. `cd collectors\camoufox` and run `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1` once.
+2. Try a dry run first: `npm run collect -- --dry-run --scope own --limit 5 --verbose`.
 
 **Apps Script**
 1. Paste `apps_script/Code.gs` into the Apps Script project bound to the pricing spreadsheet.
@@ -371,7 +403,8 @@ npm run dev               # http://localhost:5177  (/api is proxied to the backe
 ## Tests and CI
 
 ```bash
-node --test extension/test/                       # parsers, run logic, pacing, rotation, full worker simulation
+node --test extension/test/                       # parsers, run logic, pacing, rotation (shared with the collector)
+(cd collectors/camoufox && npm ci && npm test)    # Camoufox collector: run loop, browser glue, CLI
 for f in apps_script/test/*.test.js; do node "$f"; done   # Apps Script actions on a fake SpreadsheetApp
 npm test --prefix backend                         # API, security, chaos, cache, comp sets, room availability
 npm test --prefix dashboard                       # unit + component tests
@@ -380,16 +413,17 @@ npm run test:e2e --prefix dashboard               # end-to-end in a locally inst
 (cd collectors/scrapling && python -m unittest discover -s tests)   # Scrapling collector (needs node)
 ```
 
-At the last full run (12 Dec 2026):
+At the last full run (14 Dec 2026):
 
 | Suite | Tests |
 | --- | --- |
-| Extension | 175 |
+| Extension (shared run logic and page rules) | 192 |
+| Camoufox collector | 21 |
 | Backend | 428 |
-| Dashboard | 351 |
+| Dashboard | 370 |
 | Apps Script | 5 test files |
 
-**CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, type checks, builds and the backend, dashboard, extension, Apps Script and Scrapling collector suites on every push and pull request. Details: [docs/TESTING.md](docs/TESTING.md).
+**CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, type checks, builds and the backend, dashboard, extension, Apps Script, Camoufox and Scrapling collector suites on every push and pull request. Details: [docs/TESTING.md](docs/TESTING.md).
 
 ---
 
@@ -400,7 +434,7 @@ At the last full run (12 Dec 2026):
 | Dashboard | Vercel project `dashboard` (repo root, `vercel.json`) | Automatically on every push to `main` |
 | Backend | Vercel project `backend` (`backend/`, `backend/vercel.json`) | Automatically on every push to `main` |
 | Apps Script | Google Apps Script | Manually: new version of the existing deployment |
-| Extension | Your Chrome | Manually: replace the files, then **reload** in `chrome://extensions` |
+| Camoufox collector | Your computer (`collectors/camoufox`) | `git pull`; run `scripts\setup.ps1` again if `package.json` changed |
 
 **Merging to `main` deploys to production.** Full steps, environment variables and the live addresses: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
@@ -414,7 +448,7 @@ Secrets live only in environment variables and script properties, never in the r
 | --- | --- |
 | Backend (`backend/.env` locally, Vercel settings in production) | `APPS_SCRIPT_URL`, `APPS_SCRIPT_TOKEN`, `AUTH_USER_ID`, `AUTH_PASSWORD_HASH`, `AUTH_SESSION_SECRET`, `FRONTEND_ORIGINS`, `NODE_ENV`, `PORT` |
 | Apps Script (script properties) | `TOKEN`, `SS_BOOKINGS_SHEET_ID` |
-| Extension (its Settings) | Apps Script URL and token, kept in Chrome's local extension storage |
+| Camoufox collector (`collectors/camoufox/.env` or `backend/.env`) | `APPS_SCRIPT_URL`, `APPS_SCRIPT_TOKEN`; optional `CAMOUFOX_PYTHON`, `CAMOUFOX_OPTIONS` |
 
 - [`backend/.env.example`](backend/.env.example) lists the backend variables. `backend/.env` is git-ignored; never commit it.
 - The SS Pricing & Availability sheet should be shared **Restricted**, with the Apps Script's Google account as a viewer, not "anyone with the link".
@@ -425,8 +459,8 @@ Secrets live only in environment variables and script properties, never in the r
 
 | Symptom | Likely cause and fix |
 | --- | --- |
-| Popup: "blocked … 200-OK" | MakeMyTrip/Goibibo bot protection. The run pauses by itself (30 then 45 min). Don't start another run or browse those sites from the same connection meanwhile. Fewer runs a day prevents it. |
-| A new run loads nothing for a while | It's waiting out the pause left by an earlier block. Check the popup for the time. |
+| Run log: "blocked … 200-OK" | MakeMyTrip/Goibibo bot protection. The run pauses by itself (30 then 45 min). Don't start another run or browse those sites from the same connection meanwhile. Fewer runs a day prevents it. |
+| A new run loads nothing for a while | It's waiting out the pause left by an earlier block. The run log prints when it resumes. |
 | Dashboard: "Unable to load" | The backend is down or still starting. Locally, start it and press Retry. |
 | Rooms band: "not in the bookings sheet" | That night isn't in the sheet's tabs yet, or the property's row is missing there. |
 | Rooms band missing, note "could not be loaded" | Apps Script's `roomAvailability` failed: check `SS_BOOKINGS_SHEET_ID` and that the script's account can open the sheet. |

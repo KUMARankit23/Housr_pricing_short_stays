@@ -8,7 +8,7 @@ stay night and the same OTA (MakeMyTrip with MakeMyTrip, Goibibo with Goibibo).
 | Part | What it does |
 |---|---|
 | Google Sheet | Three new tabs, created automatically: **Comp_Set** (one row per competitor), **Rate_Rules** (one row per Housr property: its comp set, floor, ceiling, target index), **Comp_Raw** (every competitor capture, append-only). Competitor data never goes into Raw, Summary, Reviews or Property_Master. |
-| Chrome extension | In every run, each Housr property's pages are followed straight away by its competitors' pages, so competitor prices are read within minutes of Housr's. From each competitor page it saves the cheapest room price (list, discount, taxes, final), sold out, and the rating and number of ratings/reviews. A comp set shared by two Housr properties is read once per run. If the comp sets cannot be loaded, Housr prices are still collected. |
+| Camoufox collector | In every run, each Housr property's pages are followed straight away by its competitors' pages, so competitor prices are read within minutes of Housr's. From each competitor page it saves the cheapest room price (list, discount, taxes, final), sold out, and the rating and number of ratings/reviews. A comp set shared by two Housr properties is read once per run. If the comp sets cannot be loaded, Housr prices are still collected. |
 | Dashboard | **Comp Sets** page: an overview card per Housr property, a detail view (competitor table, price and index trends, sold-out share, rating comparison, suggested action) and **Manage comp sets** (links, roles, on/off, rate rules). |
 
 ## Calculations (plain code, no AI)
@@ -47,14 +47,13 @@ stay night and the same OTA (MakeMyTrip with MakeMyTrip, Goibibo with Goibibo).
    Edit**, use **Find** to open a search, open the hotel on MakeMyTrip / Goibibo, and paste its hotel
    page link. Only `https://…makemytrip.com` and `https://…goibibo.com` links are accepted. Competitors
    without a link are shown as "No link" and are not collected.
-4. **Reload the extension** (chrome://extensions → reload) so it picks up the new code. The next run
-   (press **Run now**) collects competitors too.
+4. The next collector run (`npm run collect` in `collectors\camoufox`) collects competitors too.
 
 ## Run time
 
 Each competitor page adds about 30–60 seconds. With all 66 competitors on both OTAs a run gets
 roughly 2 hours longer, and more page visits raise the chance of "verify you are human" checks. The
-extension never tries to get past those checks: the page is marked failed and retried later. If runs
+collector never tries to get past those checks: the page is marked failed and retried later. If runs
 get too long, switch off lower-value competitors (Watch / Ceiling marker) or keep one OTA link per
 competitor.
 

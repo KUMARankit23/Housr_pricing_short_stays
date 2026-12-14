@@ -17,15 +17,26 @@ export type PriceCell =
   | { kind: 'price'; amount: number }
   | { kind: 'sold_out'; site?: string; at?: string; estimated?: boolean }
   | { kind: 'range'; low: number; high: number; from: number; basis: 'hotel' | 'all' | 'default' }
+  | { kind: 'not_listed' }
   | { kind: 'none' };
 
-/** "₹1,785", "≈ ₹1,760–2,450", "Sold out" or "—". */
+/** "₹1,785", "≈ ₹1,760–2,450", "Sold out", "Not listed" or "—". */
 export const cellText = (c: PriceCell) =>
   c.kind === 'price' ? formatINR(c.amount)
     : c.kind === 'range' ? `≈ ${formatINR(c.low)}–${fmtInt(c.high)}`
-      : c.kind === 'sold_out' ? 'Sold out' : '—';
+      : c.kind === 'sold_out' ? 'Sold out'
+        : c.kind === 'not_listed' ? 'Not listed' : '—';
 
 const NONE: PriceCell = { kind: 'none' };
+const NOT_LISTED: PriceCell = { kind: 'not_listed' };
+
+/**
+ * A cell with nothing to show, for a hotel that has no page on that site at all (no link in the
+ * property list or comp set), says "Not listed" instead of a bare dash: the collector never loads
+ * a site without a link, so there will never be a reading. `known` = the hotel's links are loaded.
+ */
+export const listedOr = (cell: PriceCell, url: string | null | undefined, known = true): PriceCell =>
+  cell.kind === 'none' && known && !(url && url.trim()) ? NOT_LISTED : cell;
 
 const newer = (a: string, b: string) => (captureMs(a) ?? 0) > (captureMs(b) ?? 0);
 
