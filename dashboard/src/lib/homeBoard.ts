@@ -7,7 +7,7 @@
 import type { PricingRecord } from '../types/pricing';
 import type { PropertyView } from '../hooks/usePricingRecords';
 import type { CompPrice, Competitor, RateRule } from './compAnalytics';
-import { cellOf, cheapestOf, lastKnownCompRows, latestCompRows, latestPropertyRows, type PriceCell } from './simpleView';
+import { cellOf, cheapestOf, lastKnownCompRows, latestCompRows, latestPropertyRows, listedOr, type PriceCell } from './simpleView';
 import { goibiboOrEstimate, goibiboRanges, rangeFor, type Reading } from './siteEstimate';
 import { roomsFor, type RoomStatus, type RoomsNight } from './roomAvailability';
 import { RATING_SITES, type SiteRatings } from './ratings';
@@ -109,11 +109,16 @@ export function buildHomeRows({ properties, records, competitors, rules, compPri
       const key = lower(property.name);
       const cells = HOME_SITES.map(s => cellOf(own.get(`${key}|${s.id}`))) as [PriceCell, PriceCell, PriceCell];
       cells[2] = goibiboOrEstimate(cells[2], cells[1], rangeFor(priceRanges, key));
+      // Our links are known once the property (with its booking link) is loaded.
+      const known = !!property.housrUrl;
+      const urlOf = (site: string) => (site === 'makemytrip' ? property.mmtUrl : site === 'goibibo' ? property.goibiboUrl : property.housrUrl);
+      HOME_SITES.forEach((s, i) => { cells[i] = listedOr(cells[i], urlOf(s.id), known); });
       const cheapest = cheapestOf(cells);
       const cheapestSite = cheapest == null ? null : cells.findIndex(c => c.kind === 'price' && c.amount === cheapest);
 
       const ours = NEARBY_SITES.map(s => cellOf(own.get(`${key}|${s.id}`))) as [PriceCell, PriceCell];
       ours[1] = goibiboOrEstimate(ours[1], ours[0], rangeFor(compRanges, `p:${key}`));
+      NEARBY_SITES.forEach((s, i) => { ours[i] = listedOr(ours[i], urlOf(s.id), known); });
       const rule = ruleOf.get(key);
       const hotels: HotelLine[] = !rule ? [] : competitors
         .filter(c => c.compSetId === rule.compSetId && c.isActive)
@@ -125,7 +130,7 @@ export function buildHomeRows({ properties, records, competitors, rules, compPri
             const old = now.kind === 'none' ? earlier.get(`${c.compId}|${NEARBY_SITES[i].id}`) : undefined;
             const cell = old ? cellOf(old) : now;
             from[i] = old && cell.kind !== 'none' ? checkinDay(old.checkin) : null;
-            return cell;
+            return listedOr(cell, NEARBY_SITES[i].id === 'makemytrip' ? c.makemytripUrl : c.goibiboUrl);
           }) as [PriceCell, PriceCell];
           return { competitor: c, cells: shown, from };
         });

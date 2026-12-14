@@ -201,7 +201,7 @@ export function ManageCompSets({ competitors, rules, trackedProperties, onChange
       {status && <p className="text-xs font-semibold text-ink-secondary">{status}</p>}
       {missing.length > 0 && (
         <p className="rounded-xl border p-3 text-xs" style={{ background: 'var(--warning-bg)', borderColor: 'var(--warning-border)', color: 'var(--warning-fg)' }}>
-          {missing.length} active competitor(s) have no MakeMyTrip or Goibibo link yet, so the extension cannot collect them. Use <b>Edit → Find</b> to open a search, then paste the hotel page link.
+          {missing.length} active competitor(s) have no MakeMyTrip or Goibibo link yet, so the price collector cannot collect them. Use <b>Edit → Find</b> to open a search, then paste the hotel page link.
         </p>
       )}
 

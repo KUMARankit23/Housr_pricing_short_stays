@@ -22,7 +22,7 @@ export function newestCapture(times: string[]): number | null {
 
 /**
  * Header pill on every page: "Last fetched 11 Dec 2026, 1:05 pm · 5 minutes ago".
- * The time is the newest price the extension saved; the page itself checks for new prices every minute.
+ * The time is the newest price the collector saved; the page itself checks for new prices every minute.
  * Green dot = fetched in the last 3 hours, amber = older.
  */
 export const LastFetched: React.FC = () => {
@@ -53,7 +53,7 @@ export const LastFetched: React.FC = () => {
     <span
       className="header-pill last-fetched"
       role="status"
-      title={`The newest price saved by the extension.${checked} New prices load by themselves every minute.`}
+      title={`The newest price saved by the price collector.${checked} New prices load by themselves every minute.`}
     >
       <span aria-hidden="true" className={`live-dot ${stale ? 'live-dot-stale' : ''}`} />
       <span className="last-fetched-label">Last fetched</span>
