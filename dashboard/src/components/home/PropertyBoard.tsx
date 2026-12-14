@@ -1,10 +1,10 @@
-import { Check, ChevronLeft, MapPin } from 'lucide-react';
+import { Check, ChevronLeft, MapPin, Star } from 'lucide-react';
 import { PropertyPhoto } from '../brand/PropertyPhoto';
 import { CellNote } from '../simple/PriceTag';
 import { HOME_SITES, NEARBY_SITES, rangeText, type HomeRow, type NearbyStatus } from '../../lib/homeBoard';
 import { type PriceCell } from '../../lib/simpleView';
 import { cellLink } from '../../lib/siteEstimate';
-import { RATING_SITES } from '../../lib/ratings';
+import { RATING_SITES, type SiteRatings } from '../../lib/ratings';
 import { formatInr } from '../../lib/roomAvailability';
 import { fmtInt, formatINR } from '../../lib/format';
 import { formatDay } from '../../lib/stayDate';
@@ -13,6 +13,21 @@ import type { Competitor } from '../../lib/compAnalytics';
 /** Five stars, filled up to the rating. */
 export const Stars: React.FC<{ value: number | null }> = ({ value }) => (
   <span className="hb-stars" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(5, value ?? 0)) * 20}%` }} /></span>
+);
+
+/** Under a property name: its guest rating (out of 5) on MakeMyTrip, Goibibo and Google, e.g. "★ MMT 4.2 · Goibibo 3.8 · Google —". */
+export const RatingLine: React.FC<{ ratings: SiteRatings | undefined }> = ({ ratings }) => (
+  <span className="hb-rt" aria-label={`Guest rating out of 5: ${RATING_SITES.map(s => `${s.label} ${typeof ratings?.[s.id] === 'number' ? (ratings[s.id] as number).toFixed(1) : 'not read'}`).join(', ')}`}>
+    <Star aria-hidden="true" size={11} strokeWidth={2.5} />
+    {RATING_SITES.map(s => {
+      const value = ratings?.[s.id];
+      return (
+        <span key={s.id} className="hb-rt-s" data-none={typeof value !== 'number' || undefined}>
+          <small>{s.short}</small>{typeof value === 'number' ? value.toFixed(1) : '—'}
+        </span>
+      );
+    })}
+  </span>
 );
 
 /** "We are cheapest" / "2 hotels cheaper" / "Not checked". */
