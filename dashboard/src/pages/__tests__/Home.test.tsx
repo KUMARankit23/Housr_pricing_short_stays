@@ -113,6 +113,10 @@ describe('Home ("Tonight")', () => {
     // ARR = the average price the rooms sold at; Wakad's is from the night before, so it says which.
     expect(medanta.querySelector('.hb-c-arr')).toHaveTextContent('₹1,232');
     expect(wakad.querySelector('.hb-c-arr')).toHaveTextContent('₹1,700on 7 Dec');
+    // Guest rating out of 5 under the name (newest Reviews-sheet snapshot per site); a site never read shows a dash.
+    expect(wakad.querySelector('.hb-rt')).toHaveTextContent('MMT4.2Goibibo3.1Google3.8');
+    expect(wakad.querySelector('.hb-rt')).toHaveAttribute('aria-label', 'Guest rating out of 5: MakeMyTrip 4.2, Goibibo 3.1, Google 3.8');
+    expect(medanta.querySelector('.hb-rt')).toHaveTextContent('MMT—Goibibo—Google—');
   });
 
   it('a click shows that property on the right: prices, nearby hotels on both sites, rooms', async () => {

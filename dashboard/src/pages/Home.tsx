@@ -7,7 +7,7 @@ import { useHousrRatings } from '../hooks/useRatings';
 import { useStayDate } from '../hooks/stayDateContext';
 import { usePropertyFilter } from '../hooks/propertyFilterContext';
 import { PropertyPhoto } from '../components/brand/PropertyPhoto';
-import { NearbyPill, PropertyBoard, Stars } from '../components/home/PropertyBoard';
+import { NearbyPill, PropertyBoard, RatingLine, Stars } from '../components/home/PropertyBoard';
 import { CompetitorDetail, PropertyPriceDetail } from '../components/simple/Details';
 import { HOME_SITES, buildHomeRows, nameList, rangeText, summarize, type HomeRow } from '../lib/homeBoard';
 import type { PriceCell } from '../lib/simpleView';
@@ -175,7 +175,11 @@ export const Home: React.FC<{ onOpenPage: (page: PageId) => void }> = ({ onOpenP
             >
               <span className="hb-c-name">
                 <PropertyPhoto name={row.property.name} variant="avatar" className="hb-avatar" />
-                <span className="hb-nm"><b>{row.property.name}</b><small>{row.property.city}</small></span>
+                <span className="hb-nm">
+                  <b>{row.property.name}</b>
+                  <small>{row.property.city}</small>
+                  <RatingLine ratings={row.ratings} />
+                </span>
               </span>
               {HOME_SITES.map((s, i) => (
                 <span key={s.id} className="hb-c-p" data-l={i === 0 ? 'Website' : s.label}>
@@ -191,7 +195,7 @@ export const Home: React.FC<{ onOpenPage: (page: PageId) => void }> = ({ onOpenP
             <p className="hb-empty">{loading && !records.length ? 'Loading prices…' : 'No properties to show.'}</p>
           )}
         </section>
-        <p className="hb-legend">Price for 1 night, with taxes. Green = lowest of the three sites. Nearby hotels are compared on MakeMyTrip. ARR = average price of the rooms sold.</p>
+        <p className="hb-legend">Price for 1 night, with taxes. Green = lowest of the three sites. Nearby hotels are compared on MakeMyTrip. ARR = average price of the rooms sold. Stars under the name = guest rating out of 5 on MakeMyTrip, Goibibo and Google.</p>
       </div>
 
       {selected && (
