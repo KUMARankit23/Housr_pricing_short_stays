@@ -9,7 +9,7 @@ import { PropertyPhoto } from '../components/brand/PropertyPhoto';
 import { SiteRatings } from '../components/simple/SiteRatings';
 import { useHousrRatings } from '../hooks/useRatings';
 import { compRatingIndex } from '../lib/ratings';
-import { cellOf, cellText, cheapestOf, lastKnownCompRows, latestCompRows, latestPropertyRows, listedOr, type PriceCell } from '../lib/simpleView';
+import { cellOf, cellText, cheapestOf, lastKnownCompRows, latestCompRows, latestPropertyRows, listedOr, soldOutLikeWebsite, type PriceCell } from '../lib/simpleView';
 import { checkinDay, formatDay } from '../lib/stayDate';
 import { byPortfolioOrder } from '../lib/portfolio';
 import type { Competitor } from '../lib/compAnalytics';
@@ -67,7 +67,8 @@ export const SimpleCompetitors: React.FC = () => {
         ours[1] = goibiboOrEstimate(ours[1], ours[0], rangeFor(ranges, `p:${ourKey}`));
         const prop = properties.find(p => p.name.trim().toLowerCase() === ourKey);
         // Our links are known once the property (with its booking link) is loaded.
-        SITES.forEach((s, i) => { ours[i] = listedOr(ours[i], propertyUrl(prop, s.id), !!prop?.housrUrl); });
+        const website = cellOf(own.get(`${ourKey}|housr`));
+        SITES.forEach((s, i) => { ours[i] = soldOutLikeWebsite(listedOr(ours[i], propertyUrl(prop, s.id), !!prop?.housrUrl), website); });
         const us: Line = {
           key: 'us', name: rule.housrProperty, cells: ours,
           links: ours.map((cell, i) => linkFor(cell, SITES[i].id, site => propertyUrl(prop, site)))

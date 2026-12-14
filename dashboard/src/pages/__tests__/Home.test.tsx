@@ -197,7 +197,8 @@ describe('homeBoard helpers', () => {
     expect(nearbyStatus(price(1000), hotels, 0)).toEqual({ kind: 'cheaper', count: 1, of: 2 });
     expect(nearbyStatus(price(900), hotels, 0)).toEqual({ kind: 'cheapest', of: 2 });
     expect(nearbyStatus(price(1000), hotels, 1)).toEqual({ kind: 'unknown' });
-    expect(nearbyStatus({ kind: 'sold_out' }, hotels, 0)).toEqual({ kind: 'unknown' });
+    // We are sold out: shown as such (with the 2 hotels that have a price tonight), not "Not checked".
+    expect(nearbyStatus({ kind: 'sold_out' }, hotels, 0)).toEqual({ kind: 'sold_out', open: 2 });
     expect(nearbyStatus(price(1000), [], 0)).toEqual({ kind: 'none' });
   });
 

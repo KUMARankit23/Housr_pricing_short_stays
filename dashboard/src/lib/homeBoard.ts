@@ -7,7 +7,7 @@
 import type { PricingRecord } from '../types/pricing';
 import type { PropertyView } from '../hooks/usePricingRecords';
 import type { CompPrice, Competitor, RateRule } from './compAnalytics';
-import { cellOf, cheapestOf, lastKnownCompRows, latestCompRows, latestPropertyRows, listedOr, type PriceCell } from './simpleView';
+import { cellOf, cheapestOf, lastKnownCompRows, latestCompRows, latestPropertyRows, listedOr, soldOutLikeWebsite, type PriceCell } from './simpleView';
 import { goibiboOrEstimate, goibiboRanges, rangeFor, type Reading } from './siteEstimate';
 import { roomsFor, type RoomStatus, type RoomsNight } from './roomAvailability';
 import { RATING_SITES, type SiteRatings } from './ratings';
@@ -39,6 +39,14 @@ export interface HotelLine {
 export type NearbyStatus =
   | { kind: 'cheapest'; of: number }
   | { kind: 'cheaper'; count: number; of: number }
+  /**
+   * We are sold out for this night. `open` = nearby hotels with a price tonight. When we know what
+   * our rooms last sold at (ARR: tonight's, else the latest earlier night's), `arr` is that price,
+   * `arrNight` its night, and `cheaper` how many of the open hotels are cheaper than it.
+   */
+  | { kind: 'sold_out'; open: number; arr?: number; arrNight?: string | null; cheaper?: number }
+  /** We have no page on this site (and are not sold out on our website). */
+  | { kind: 'not_listed' }
   /** Our price or every hotel's price is missing for this night. */
   | { kind: 'unknown' }
   /** No nearby hotels are set up for this property. */
@@ -66,13 +74,20 @@ export interface HomeRow {
 const lower = (name: string) => name.trim().toLowerCase();
 
 /** How many nearby hotels are cheaper than us on one site, counting tonight's real prices only. */
-export function nearbyStatus(ours: PriceCell, hotels: HotelLine[], site: NearbySite): NearbyStatus {
+export function nearbyStatus(ours: PriceCell, hotels: HotelLine[], site: NearbySite, website?: PriceCell, arr?: { price: number | null; night: string | null } | null): NearbyStatus {
   if (!hotels.length) return { kind: 'none' };
-  if (ours.kind !== 'price') return { kind: 'unknown' };
   const priced = hotels.flatMap(h => {
     const cell = h.cells[site];
     return cell.kind === 'price' && !h.from[site] ? [cell.amount] : [];
   });
+  // Sold out on this site, or not on this site at all and sold out on our own website.
+  if (ours.kind === 'sold_out' || (ours.kind === 'not_listed' && website?.kind === 'sold_out')) {
+    const last = arr?.price;
+    if (typeof last !== 'number' || !Number.isFinite(last) || last <= 0) return { kind: 'sold_out', open: priced.length };
+    return { kind: 'sold_out', open: priced.length, arr: last, arrNight: arr?.night ?? null, cheaper: priced.filter(amount => amount < last).length };
+  }
+  if (ours.kind === 'not_listed') return { kind: 'not_listed' };
+  if (ours.kind !== 'price') return { kind: 'unknown' };
   if (!priced.length) return { kind: 'unknown' };
   const count = priced.filter(amount => amount < ours.amount).length;
   return count ? { kind: 'cheaper', count, of: priced.length } : { kind: 'cheapest', of: priced.length };
@@ -112,13 +127,13 @@ export function buildHomeRows({ properties, records, competitors, rules, compPri
       // Our links are known once the property (with its booking link) is loaded.
       const known = !!property.housrUrl;
       const urlOf = (site: string) => (site === 'makemytrip' ? property.mmtUrl : site === 'goibibo' ? property.goibiboUrl : property.housrUrl);
-      HOME_SITES.forEach((s, i) => { cells[i] = listedOr(cells[i], urlOf(s.id), known); });
+      HOME_SITES.forEach((s, i) => { cells[i] = soldOutLikeWebsite(listedOr(cells[i], urlOf(s.id), known), cells[0]); });
       const cheapest = cheapestOf(cells);
       const cheapestSite = cheapest == null ? null : cells.findIndex(c => c.kind === 'price' && c.amount === cheapest);
 
       const ours = NEARBY_SITES.map(s => cellOf(own.get(`${key}|${s.id}`))) as [PriceCell, PriceCell];
       ours[1] = goibiboOrEstimate(ours[1], ours[0], rangeFor(compRanges, `p:${key}`));
-      NEARBY_SITES.forEach((s, i) => { ours[i] = listedOr(ours[i], urlOf(s.id), known); });
+      NEARBY_SITES.forEach((s, i) => { ours[i] = soldOutLikeWebsite(listedOr(ours[i], urlOf(s.id), known), cells[0]); });
       const rule = ruleOf.get(key);
       const hotels: HotelLine[] = !rule ? [] : competitors
         .filter(c => c.compSetId === rule.compSetId && c.isActive)
@@ -143,7 +158,10 @@ export function buildHomeRows({ properties, records, competitors, rules, compPri
         cheapestSite: cheapestSite != null && cheapestSite >= 0 ? cheapestSite : null,
         ours,
         hotels,
-        nearby: [nearbyStatus(ours[0], hotels, 0), nearbyStatus(ours[1], hotels, 1)],
+        nearby: (() => {
+          const arr = night_rooms ? { price: night_rooms.lastPrice, night: night_rooms.lastPriceNight } : null;
+          return [nearbyStatus(ours[0], hotels, 0, cells[0], arr), nearbyStatus(ours[1], hotels, 1, cells[0], arr)] as [NearbyStatus, NearbyStatus];
+        })(),
         rooms: night_rooms,
         soldOut: night_rooms?.available === 0,
         ratings: ratingsOf(property.name)

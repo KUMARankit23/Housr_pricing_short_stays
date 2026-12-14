@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cellText, listedOr, type PriceCell } from '../simpleView';
+import { cellText, listedOr, soldOutLikeWebsite, type PriceCell } from '../simpleView';
 
 const none: PriceCell = { kind: 'none' };
 
@@ -26,5 +26,27 @@ describe('listedOr: a hotel with no page on a site says "Not listed", not "—"'
     expect(listedOr(price, '')).toBe(price);
     expect(listedOr(sold, '')).toBe(sold);
     expect(listedOr(range, '')).toBe(range);
+  });
+});
+
+describe('soldOutLikeWebsite: sold out on our own website = sold out on every site', () => {
+  const site: PriceCell = { kind: 'sold_out', site: 'housr', at: '2026-12-14 13:46:36' };
+
+  it('a MakeMyTrip/Goibibo price, range or missing reading becomes sold out "per our site"', () => {
+    for (const cell of [{ kind: 'price', amount: 1290 }, { kind: 'range', low: 1, high: 2, from: 1, basis: 'all' }, { kind: 'none' }] as PriceCell[]) {
+      const out = soldOutLikeWebsite(cell, site);
+      expect(out).toEqual({ kind: 'sold_out', site: 'housr', at: '2026-12-14 13:46:36', estimated: true });
+      expect(cellText(out)).toBe('Sold out');
+    }
+  });
+  it('a site we are not on stays "Not listed"; a sold out seen there keeps its own note', () => {
+    expect(soldOutLikeWebsite({ kind: 'not_listed' }, site).kind).toBe('not_listed');
+    const seen: PriceCell = { kind: 'sold_out', site: 'makemytrip', at: 'x' };
+    expect(soldOutLikeWebsite(seen, site)).toBe(seen);
+  });
+  it('rooms on our website: the other sites are left as read', () => {
+    const p: PriceCell = { kind: 'price', amount: 1290 };
+    expect(soldOutLikeWebsite(p, { kind: 'price', amount: 1470 })).toBe(p);
+    expect(soldOutLikeWebsite(p, { kind: 'none' })).toBe(p);
   });
 });

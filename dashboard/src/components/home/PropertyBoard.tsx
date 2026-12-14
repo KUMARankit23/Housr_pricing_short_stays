@@ -30,9 +30,23 @@ export const RatingLine: React.FC<{ ratings: SiteRatings | undefined }> = ({ rat
   </span>
 );
 
-/** "We are cheapest" / "2 hotels cheaper" / "Not checked". */
+/** "We are cheapest" / "2 hotels cheaper" / "We are sold out" / "Not checked". */
 export const NearbyPill: React.FC<{ status: NearbyStatus }> = ({ status }) => {
   if (status.kind === 'none') return <span className="hb-pill">No hotels set</span>;
+  if (status.kind === 'sold_out') {
+    const open = status.open === 0 ? 'No nearby hotel has a price tonight either' : `${status.open} nearby ${status.open === 1 ? 'hotel has' : 'hotels have'} rooms tonight`;
+    // Sold out, but we know what our rooms sold at: the same labels as a priced property,
+    // worked out from that price (the row already says sold out).
+    if (status.arr != null && status.open > 0) {
+      const when = status.arrNight ? ` on ${formatDay(status.arrNight)}` : '';
+      const tip = `Sold out tonight: compared at the price our rooms sold at${when} (${formatINR(status.arr)}), against ${open.toLowerCase()}.`;
+      return status.cheaper
+        ? <span className="hb-pill hb-pill-bad" title={tip}><i aria-hidden="true" />{status.cheaper} {status.cheaper === 1 ? 'hotel' : 'hotels'} cheaper</span>
+        : <span className="hb-pill hb-pill-good" title={tip}><i aria-hidden="true" />We are cheapest</span>;
+    }
+    return <span className="hb-pill hb-pill-full" title={open}><i aria-hidden="true" />We are sold out<span className="sr-only">. {open}.</span></span>;
+  }
+  if (status.kind === 'not_listed') return <span className="hb-pill" title="This property has no page on this site">Not listed</span>;
   if (status.kind === 'unknown') return <span className="hb-pill">Not checked</span>;
   if (status.kind === 'cheapest') return <span className="hb-pill hb-pill-good"><i aria-hidden="true" />We are cheapest</span>;
   return <span className="hb-pill hb-pill-bad"><i aria-hidden="true" />{status.count} {status.count === 1 ? 'hotel' : 'hotels'} cheaper</span>;

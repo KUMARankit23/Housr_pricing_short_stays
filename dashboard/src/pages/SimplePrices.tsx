@@ -8,7 +8,7 @@ import { PropertyPriceDetail } from '../components/simple/Details';
 import { PropertyPhoto } from '../components/brand/PropertyPhoto';
 import { SiteRatings } from '../components/simple/SiteRatings';
 import { useHousrRatings } from '../hooks/useRatings';
-import { cellOf, cellText, cheapestOf, latestPropertyRows, listedOr } from '../lib/simpleView';
+import { cellOf, cellText, cheapestOf, latestPropertyRows, listedOr, soldOutLikeWebsite } from '../lib/simpleView';
 import { cellLink, goibiboOrEstimate, goibiboRanges, propertyUrl, rangeFor } from '../lib/siteEstimate';
 import { byPortfolioOrder } from '../lib/portfolio';
 
@@ -40,7 +40,7 @@ export const SimplePrices: React.FC = () => {
         const cells = SITES.map(s => cellOf(latest.get(`${key}|${s.id}`)));
         // Goibibo not read tonight: a range from MakeMyTrip, or sold out per MakeMyTrip.
         cells[2] = goibiboOrEstimate(cells[2], cells[1], rangeFor(ranges, key));
-        SITES.forEach((s, i) => { cells[i] = listedOr(cells[i], propertyUrl(p, s.id), !!p.housrUrl); });
+        SITES.forEach((s, i) => { cells[i] = soldOutLikeWebsite(listedOr(cells[i], propertyUrl(p, s.id), !!p.housrUrl), cells[0]); });
         return { property: p, cells, cheapest: cheapestOf(cells) };
       });
   }, [records, properties, stay.night, filter]);

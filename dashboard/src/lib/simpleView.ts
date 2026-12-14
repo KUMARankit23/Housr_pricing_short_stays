@@ -38,6 +38,16 @@ const NOT_LISTED: PriceCell = { kind: 'not_listed' };
 export const listedOr = (cell: PriceCell, url: string | null | undefined, known = true): PriceCell =>
   cell.kind === 'none' && known && !(url && url.trim()) ? NOT_LISTED : cell;
 
+/**
+ * Our own website is the source of truth for our rooms: when it is sold out for the night, our
+ * MakeMyTrip and Goibibo boxes say sold out too ("per our site"), whatever those sites still show.
+ * A site we are not listed on stays "Not listed".
+ */
+export const soldOutLikeWebsite = (cell: PriceCell, website: PriceCell): PriceCell =>
+  website.kind !== 'sold_out' || cell.kind === 'sold_out' || cell.kind === 'not_listed'
+    ? cell
+    : { kind: 'sold_out', site: 'housr', ...(website.at ? { at: website.at } : {}), estimated: true };
+
 const newer = (a: string, b: string) => (captureMs(a) ?? 0) > (captureMs(b) ?? 0);
 
 /** What one saved row says about the night: a price, sold out, or nothing usable. */
