@@ -1,11 +1,11 @@
 import type { PriceCell } from '../../lib/simpleView';
 import { fmtTime, formatINR } from '../../lib/format';
 
-/** One price box: "₹1,785", "Sold out" or "—", green with "Cheapest" when it is the lowest. */
-export const PriceTag: React.FC<{ text: string; cheapest?: boolean; muted?: boolean }> = ({ text, cheapest = false, muted = false }) => (
+/** One price box: "₹1,785", "Sold out" or "—", green with "Cheapest" (or `flag`) when it is the lowest. */
+export const PriceTag: React.FC<{ text: string; cheapest?: boolean; muted?: boolean; flag?: string }> = ({ text, cheapest = false, muted = false, flag = 'Cheapest' }) => (
   <span className="price-tag" data-cheapest={cheapest || undefined} data-muted={muted || undefined}>
     <span className="price-tag-amount">{text}</span>
-    {cheapest && <span className="price-tag-flag">Cheapest</span>}
+    {cheapest && <span className="price-tag-flag">{flag}</span>}
   </span>
 );
 

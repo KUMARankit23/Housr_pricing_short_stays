@@ -154,6 +154,11 @@ describe('Competitors tab', () => {
     // The name of each hotel, then its latest stars (hidden full names are for screen readers).
     const names = rows.map(r => r.querySelector('th')?.textContent?.replace(/(MMT|Goibibo)?(MakeMyTrip|Goibibo)\d\.\d out of 5 stars/g, ''));
     expect(names).toEqual(['Housr 38 MedantaUs', 'Windchime 853', 'Gill Comfort Inn']);
+    // "Our website" box in our row only (₹1,900: not the lowest of ours, MakeMyTrip is ₹1,792); hotels' box is empty.
+    expect(within(card).getByRole('columnheader', { name: 'Our website' })).toBeInTheDocument();
+    expect(within(rows[0]).getAllByRole('cell').map(c => c.textContent)[0]).toBe('₹1,900');
+    expect(within(rows[0]).queryByText('Lowest of ours')).not.toBeInTheDocument();
+    expect(within(rows[1]).getAllByRole('cell')[0]).toHaveTextContent('Not applicable');
     expect(within(rows[1]).getByTitle('MakeMyTrip: 4.2 out of 5 stars')).toBeInTheDocument();
     expect(rows[0]).toHaveTextContent('₹1,792');
     expect(rows[1]).toHaveTextContent('₹1,680Cheapest');

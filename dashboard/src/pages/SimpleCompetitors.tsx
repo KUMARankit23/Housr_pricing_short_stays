@@ -24,7 +24,11 @@ const SITES = [
 ] as const;
 
 /** `from[i]`: the earlier night cell i comes from, when the hotel was not read for the chosen night. */
-interface Line { key: string; name: string; competitor?: Competitor; cells: PriceCell[]; from?: (string | null)[]; links: (string | null)[] }
+interface Line {
+  key: string; name: string; competitor?: Competitor; cells: PriceCell[]; from?: (string | null)[]; links: (string | null)[];
+  /** Our row only: our own website's price, and whether it is the lowest of our three sites. */
+  website?: { cell: PriceCell; lowest: boolean };
+}
 type Opened = { kind: 'us'; property: string } | { kind: 'hotel'; competitor: Competitor; property: string };
 
 /**
@@ -69,9 +73,11 @@ export const SimpleCompetitors: React.FC = () => {
         // Our links are known once the property (with its booking link) is loaded.
         const website = cellOf(own.get(`${ourKey}|housr`));
         SITES.forEach((s, i) => { ours[i] = soldOutLikeWebsite(listedOr(ours[i], propertyUrl(prop, s.id), !!prop?.housrUrl), website); });
+        const otaLow = ours.flatMap(c => (c.kind === 'price' ? [c.amount] : []));
         const us: Line = {
           key: 'us', name: rule.housrProperty, cells: ours,
-          links: ours.map((cell, i) => linkFor(cell, SITES[i].id, site => propertyUrl(prop, site)))
+          links: ours.map((cell, i) => linkFor(cell, SITES[i].id, site => propertyUrl(prop, site))),
+          website: { cell: website, lowest: website.kind === 'price' && otaLow.length > 0 && website.amount <= Math.min(...otaLow) }
         };
         const others: Line[] = competitors
           .filter(c => c.compSetId === rule.compSetId && c.isActive)
@@ -130,6 +136,7 @@ export const SimpleCompetitors: React.FC = () => {
               <thead>
                 <tr>
                   <th scope="col">Hotel</th>
+                  <th scope="col" className="num col-our-site">Our website</th>
                   {SITES.map(s => <th key={s.id} scope="col" className="num">{s.label}</th>)}
                 </tr>
               </thead>
@@ -152,6 +159,19 @@ export const SimpleCompetitors: React.FC = () => {
                         </span>
                       </RowOpen>
                     </th>
+                    {/* Our own website's price: our row only (hotels are compared on MakeMyTrip and Goibibo). */}
+                    {line.website ? (
+                      <td className="num col-our-site" data-label="Our website">
+                        <PriceTag
+                          text={cellText(line.website.cell)}
+                          cheapest={line.website.lowest}
+                          flag="Lowest of ours"
+                          muted={line.website.cell.kind !== 'price'}
+                        />
+                      </td>
+                    ) : (
+                      <td className="num col-our-site" data-label="Our website"><span className="sr-only">Not applicable</span></td>
+                    )}
                     {line.cells.map((cell, i) => (
                       <td key={SITES[i].id} className="num" data-label={SITES[i].label}>
                         <PriceTag
@@ -165,7 +185,7 @@ export const SimpleCompetitors: React.FC = () => {
                   </tr>
                 ))}
                 {card.lines.length === 1 && (
-                  <tr><td colSpan={3} className="simple-empty">No nearby hotels added yet.</td></tr>
+                  <tr><td colSpan={4} className="simple-empty">No nearby hotels added yet.</td></tr>
                 )}
               </tbody>
             </table>
