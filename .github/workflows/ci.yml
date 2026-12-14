@@ -58,6 +58,20 @@ jobs:
       - name: Apps Script tests
         run: node apps_script/test/logic.test.js && node apps_script/test/chaos.test.js && node apps_script/test/compsets.test.js && node apps_script/test/dedupe.test.js && node apps_script/test/roomAvailability.test.js
 
+  camoufox-collector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix collectors/camoufox
+      # No Camoufox and no secrets: the run loop is tested with a fake clock and fake pages, and
+      # the browser glue against the runner's Chrome through a Playwright server.
+      - name: Collector tests
+        working-directory: collectors/camoufox
+        run: npm test
+
   scrapling-collector:
     runs-on: ubuntu-latest
     steps:

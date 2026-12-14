@@ -7,10 +7,10 @@ Everything here runs on free tiers:
 | Dashboard (website) | Vercel project `dashboard` | Free (Hobby plan) |
 | Backend (API, sign-in) | Vercel project `backend` | Free (Hobby plan) |
 | Data | Google Sheets + Apps Script web app | Free |
-| Price capture | Chrome extension on your own computer | Free |
+| Price capture | Camoufox collector (`collectors/camoufox`) on your own computer | Free |
 
 ```
-Chrome extension (your PC) ──► Apps Script ──► Google Sheet
+Camoufox collector (your PC) ──► Apps Script ──► Google Sheet
 Anyone with the link ──► Dashboard (Vercel) ──/api──► Backend (Vercel) ──► Apps Script
 ```
 
@@ -101,24 +101,30 @@ Everyone is signed out and must use the new ID and password.
 
 ## Every day: running the price capture
 
-The extension runs on your computer and writes to the Google Sheet. The live dashboard reads
-the sheet, so new prices show up for everyone automatically.
+The Camoufox collector runs on your computer and writes to the Google Sheet. The live dashboard
+reads the sheet, so new prices show up for everyone automatically. It replaces the Chrome
+extension: remove the extension from Chrome (`chrome://extensions` → Remove) so the two never load
+MakeMyTrip/Goibibo at the same time.
 
-1. Whenever you want fresh prices, click the extension icon → **▶ Run now**.
-   - The extension never runs by itself: there is no schedule.
-   - Keep Chrome open and the computer awake until the run finishes. Failed pages are retried,
-     and retries can continue for up to 3 hours after you press Run now.
-   - To end a run early, press **■ Stop run**.
-2. Afterwards, check the dashboard's **Collection Logs** page.
+1. Whenever you want fresh prices, in `collectors\camoufox` run `npm run collect`
+   (our prices, every competitor, then Google stars; `--scope own|comps|google` for one part).
+   - The collector never runs by itself: there is no schedule.
+   - Keep the computer awake until the run finishes. Failed pages are retried, and retries can
+     continue for up to 3 hours after the run starts.
+   - To end a run early, press **Ctrl+C**: the page in flight finishes and captured rows are saved.
+2. Afterwards, check the dashboard's **Collection Logs** page, or the CSV in `collectors\camoufox\output\`.
 
-First-time setup on a computer:
+First-time setup on a computer (needs Node.js 20+ and Python 3.10+):
 
-1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select
-   the `extension/` folder.
-2. Click the extension icon → ⚙️ Settings, paste the Apps Script web app URL and the token,
-   then Save.
+```powershell
+cd collectors\camoufox
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+npm run collect -- --dry-run --scope own --limit 5 --verbose   # reads pages, saves nothing
+```
 
-After pulling new code (`git pull`), click **Reload** on the extension in `chrome://extensions`.
+The setup asks for the Apps Script web app URL and token if there is no `.env` in
+`collectors\camoufox\` or `backend\`. After pulling new code (`git pull`), run the setup again if
+`collectors/camoufox/package.json` changed.
 
 ## Apps Script
 
