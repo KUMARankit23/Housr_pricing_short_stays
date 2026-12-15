@@ -24,27 +24,30 @@ export function isEmbedder(origin: string): boolean {
   return EMBEDDERS.includes(origin) || /^http:\/\/localhost(:\d+)?$/.test(origin);
 }
 
-/** The parent page's origin when this app is framed by an allowed page, else null. */
-export function embedderOrigin(win: Window = window, referrer: string = document.referrer): string | null {
-  if (win.parent === win) return null;
-  try {
-    const origin = new URL(referrer).origin;
-    return isEmbedder(origin) ? origin : null;
-  } catch {
-    return null;
-  }
+/**
+ * Where to say "ready": the parent's origin from the referrer when it is an allowed page; when the parent
+ * hides its address (Referrer-Policy: no-referrer, as the founder dashboard sends) every allowed page is
+ * tried — a postMessage with a targetOrigin that is not the parent's is dropped by the browser, so only
+ * the real parent ever hears it. Not in a frame, or framed by a page that is not allowed: nothing.
+ */
+export function embedderOrigins(win: Window = window, referrer: string = document.referrer): string[] {
+  if (win.parent === win) return [];
+  let origin: string | null = null;
+  try { origin = new URL(referrer).origin; } catch { origin = null; }
+  if (origin) return isEmbedder(origin) ? [origin] : [];
+  return EMBEDDERS;
 }
 
 /** While `enabled` (the app is on the sign-in screen), accept a sign-in from the founder dashboard. */
 export function useEmbedSignIn(enabled: boolean, onSignedIn: () => void): void {
   useEffect(() => {
     if (!enabled) return;
-    const parentOrigin = embedderOrigin();
-    if (!parentOrigin) return;
+    const targets = embedderOrigins();
+    if (!targets.length) return;
     let busy = false;
 
     const onMessage = async (event: MessageEvent) => {
-      if (event.origin !== parentOrigin || event.source !== window.parent) return;
+      if (!isEmbedder(event.origin) || event.source !== window.parent) return;
       const data = event.data as { type?: unknown; userId?: unknown; password?: unknown } | null;
       if (!data || data.type !== SIGN_IN_MESSAGE || typeof data.userId !== 'string' || typeof data.password !== 'string') return;
       if (busy) return;
@@ -60,7 +63,7 @@ export function useEmbedSignIn(enabled: boolean, onSignedIn: () => void): void {
     };
 
     window.addEventListener('message', onMessage);
-    window.parent.postMessage({ type: READY_MESSAGE }, parentOrigin);
+    for (const origin of targets) window.parent.postMessage({ type: READY_MESSAGE }, origin);
     return () => window.removeEventListener('message', onMessage);
   }, [enabled, onSignedIn]);
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
-import { READY_MESSAGE, SIGN_IN_MESSAGE, embedderOrigin, isEmbedder, useEmbedSignIn } from '../useEmbedSignIn';
+import { EMBEDDERS, READY_MESSAGE, SIGN_IN_MESSAGE, embedderOrigins, isEmbedder, useEmbedSignIn } from '../useEmbedSignIn';
 import { authService } from '../../services/authService';
 
 const FOUNDER = 'https://housr-founder-dashboard.vercel.app';
@@ -9,7 +9,7 @@ const FOUNDER = 'https://housr-founder-dashboard.vercel.app';
 function framedBy(parentOrigin: string) {
   const parent = { postMessage: vi.fn() } as unknown as Window;
   vi.spyOn(window, 'parent', 'get').mockReturnValue(parent);
-  Object.defineProperty(document, 'referrer', { value: `${parentOrigin}/dashboard.html`, configurable: true });
+  Object.defineProperty(document, 'referrer', { value: parentOrigin ? `${parentOrigin}/dashboard.html` : '', configurable: true });
   return parent;
 }
 
@@ -31,7 +31,7 @@ describe('useEmbedSignIn (sign-in handed over by the founder dashboard)', () => 
   });
 
   it('not in a frame: no parent origin, nothing posted', () => {
-    expect(embedderOrigin()).toBeNull();
+    expect(embedderOrigins()).toEqual([]);
     renderHook(() => useEmbedSignIn(true, vi.fn()));
     expect(login).not.toHaveBeenCalled();
   });
@@ -56,6 +56,19 @@ describe('useEmbedSignIn (sign-in handed over by the founder dashboard)', () => 
     message(FOUNDER, parent, { type: 'other' });
     await new Promise(r => setTimeout(r, 20));
     expect(login).not.toHaveBeenCalled();
+  });
+
+  it('parent hides its address (no-referrer): says ready to every allowed page, accepts credentials from the one that answers', async () => {
+    const parent = framedBy('');
+    const done = vi.fn();
+    renderHook(() => useEmbedSignIn(true, done));
+    for (const origin of EMBEDDERS) expect(parent.postMessage).toHaveBeenCalledWith({ type: READY_MESSAGE }, origin);
+    expect(parent.postMessage).toHaveBeenCalledTimes(EMBEDDERS.length);
+    message('https://evil.example', parent, { type: SIGN_IN_MESSAGE, userId: 'a', password: 'b' });
+    message('https://founder.housr.in', parent, { type: SIGN_IN_MESSAGE, userId: 'team', password: 'pw' });
+    await waitFor(() => expect(done).toHaveBeenCalled());
+    expect(login).toHaveBeenCalledTimes(1);
+    expect(login).toHaveBeenCalledWith('team', 'pw');
   });
 
   it('framed by a page that is not allowed: stays quiet', () => {
