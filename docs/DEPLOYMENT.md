@@ -33,8 +33,9 @@ To add a nicer name, open the `dashboard` project in Vercel → Settings → Dom
 The founder dashboard (housr-founder-dashboard.vercel.app) has a "Short-stay pricing" tab that shows this
 dashboard in a frame. Two settings make that work and must stay:
 
-- `dashboard/vercel.json` sends `Content-Security-Policy: frame-ancestors …` naming the founder dashboard
-  (plus `localhost` for local previews) instead of `X-Frame-Options: DENY`. Any other site still cannot frame it.
+- The root `vercel.json` (the file the `dashboard` Vercel project uses; `dashboard/vercel.json` is kept in step) sends
+  `Content-Security-Policy: frame-ancestors …` naming the founder dashboard (plus `localhost` for local previews)
+  instead of `X-Frame-Options: DENY`. Any other site still cannot frame it.
 - In production the session cookie is `SameSite=None; Secure; Partitioned` (`backend/app.js`, `cookieOptions`),
   so a sign-in made inside the frame works. The browser keeps that cookie separate from the one on the
   normal address.
