@@ -37,7 +37,11 @@ dashboard in a frame. Two settings make that work and must stay:
   (plus `localhost` for local previews) instead of `X-Frame-Options: DENY`. Any other site still cannot frame it.
 - In production the session cookie is `SameSite=None; Secure; Partitioned` (`backend/app.js`, `cookieOptions`),
   so a sign-in made inside the frame works. The browser keeps that cookie separate from the one on the
-  normal address, so the founder tab asks for the ID and password once per session on its own.
+  normal address.
+- The founder dashboard holds the short-stays team ID and password and hands them to the frame
+  (`dashboard/src/hooks/useEmbedSignIn.ts`: the app, on its sign-in screen inside a frame of an allowed page,
+  posts "ready"; the parent answers with the credentials; the app signs in as the form would). Only the
+  pages listed in `EMBEDDERS` there are spoken to — keep that list in step with `frame-ancestors`.
 
 ## How the two Vercel projects are set up
 
