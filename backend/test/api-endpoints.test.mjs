@@ -387,7 +387,7 @@ function clockForward(local, ms) {
 }
 
 describe('sessions', () => {
-  test('cookie attributes: HttpOnly, SameSite=Lax, Path=/, Max-Age 8h, not Secure outside production', async () => {
+  test('cookie attributes outside production: HttpOnly, SameSite=Lax, Path=/, Max-Age 8h, not Secure', async () => {
     const local = await startApp();
     try {
       const login = await local.login();
@@ -402,11 +402,15 @@ describe('sessions', () => {
     }
   });
 
-  test('production cookies are Secure', async () => {
+  test('production cookies are Secure, SameSite=None and Partitioned (so the founder-dashboard frame can sign in)', async () => {
     const local = await startApp({ envOverrides: { NODE_ENV: 'production' } });
     try {
       const login = await local.login();
-      assert.match(login.headers.getSetCookie().join(';'), /Secure/);
+      const header = login.headers.getSetCookie().find(v => v.startsWith(`${SESSION_COOKIE}=`));
+      assert.match(header, /Secure/);
+      assert.match(header, /SameSite=None/);
+      assert.match(header, /Partitioned/);
+      assert.match(header, /HttpOnly/);
     } finally {
       await local.close();
     }

@@ -219,11 +219,18 @@ export function createApp(config, {
   // Sessions
   // ---------------------------------------------------------------------------
 
+  // In production the dashboard is also shown inside the Housr founder dashboard (another site, in an
+  // <iframe>, see dashboard/vercel.json frame-ancestors). A SameSite=Lax cookie is never sent from inside
+  // another site's frame, so production cookies are SameSite=None + Partitioned: the browser keeps a
+  // separate copy per embedding site (CHIPS), so the sign-in inside the frame is its own session and
+  // no other site can read or reuse it. Cross-site POSTs are still refused by the Origin check above.
+  // Outside production (plain http on localhost) SameSite=None would be dropped, so Lax stays.
   function cookieOptions(maxAgeSeconds) {
     return {
       httpOnly: true,
       secure: config.isProduction,
-      sameSite: 'lax',
+      sameSite: config.isProduction ? 'none' : 'lax',
+      partitioned: config.isProduction,
       path: '/',
       maxAge: Math.max(0, maxAgeSeconds) * 1000
     };

@@ -14,6 +14,7 @@ import { CompSets } from './pages/CompSets'
 import { Loader } from './components/auth/Loader'
 import { SignIn } from './components/auth/SignIn'
 import { useAuth, setOn401Handler } from './hooks/useAuth'
+import { useEmbedSignIn } from './hooks/useEmbedSignIn'
 import { StayDateProvider } from './hooks/useStayDate'
 import { PropertyFilterProvider } from './hooks/usePropertyFilter'
 import { PropertyFilterBar } from './components/layout/PropertyFilterBar'
@@ -119,6 +120,9 @@ const App: FC = () => {
   const handleSignInSuccess = () => {
     checkSession();
   }
+
+  // Inside the Housr founder dashboard's frame the sign-in is handed over by that page.
+  useEmbedSignIn(authState === 'anon', checkSession)
 
   const handleSignOut = () => {
     checkSession();
