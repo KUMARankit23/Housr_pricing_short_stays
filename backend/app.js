@@ -219,18 +219,27 @@ export function createApp(config, {
   // Sessions
   // ---------------------------------------------------------------------------
 
-  // In production the dashboard is also shown inside the Housr founder dashboard (another site, in an
-  // <iframe>, see dashboard/vercel.json frame-ancestors). A SameSite=Lax cookie is never sent from inside
-  // another site's frame, so production cookies are SameSite=None + Partitioned: the browser keeps a
-  // separate copy per embedding site (CHIPS), so the sign-in inside the frame is its own session and
-  // no other site can read or reuse it. Cross-site POSTs are still refused by the Origin check above.
-  // Outside production (plain http on localhost) SameSite=None would be dropped, so Lax stays.
-  function cookieOptions(maxAgeSeconds) {
+  // The dashboard is also shown inside the Housr founder dashboard (another site, in an <iframe>, see
+  // vercel.json frame-ancestors). A SameSite=Lax cookie is never sent from inside another site's frame, so
+  // over https the session cookie is Secure + SameSite=None + Partitioned: the browser keeps a separate copy
+  // per embedding site (CHIPS), so the sign-in inside the frame is its own session and no other site can read
+  // or reuse it. Cross-site POSTs are still refused by the Origin check above.
+  // "Over https" = NODE_ENV production, or the request itself arrived over https (Vercel runs the API over
+  // https and sets x-forwarded-proto whatever NODE_ENV says). Plain http (local dev) keeps Lax, since
+  // SameSite=None without Secure is dropped by browsers.
+  function overHttps(req) {
+    if (config.isProduction || req?.secure) return true;
+    const proto = (req?.get?.('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+    return proto === 'https';
+  }
+
+  function cookieOptions(req, maxAgeSeconds) {
+    const https = overHttps(req);
     return {
       httpOnly: true,
-      secure: config.isProduction,
-      sameSite: config.isProduction ? 'none' : 'lax',
-      partitioned: config.isProduction,
+      secure: https,
+      sameSite: https ? 'none' : 'lax',
+      partitioned: https,
       path: '/',
       maxAge: Math.max(0, maxAgeSeconds) * 1000
     };
@@ -240,11 +249,11 @@ export function createApp(config, {
     const seen = nowSeconds();
     const exp = Math.min(issuedAt + SESSION_ABSOLUTE_SECONDS, seen + SESSION_IDLE_SECONDS);
     const token = createToken(config.sessionSecret, 'session', { sub: userId, iat: issuedAt, seen, exp });
-    res.cookie(SESSION_COOKIE, token, cookieOptions(exp - seen));
+    res.cookie(SESSION_COOKIE, token, cookieOptions(res.req, exp - seen));
   }
 
   function clearSession(res) {
-    res.clearCookie(SESSION_COOKIE, { ...cookieOptions(0), maxAge: undefined });
+    res.clearCookie(SESSION_COOKIE, { ...cookieOptions(res.req, 0), maxAge: undefined });
   }
 
   const publicRoutes = new Set([

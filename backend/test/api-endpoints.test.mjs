@@ -402,6 +402,25 @@ describe('sessions', () => {
     }
   });
 
+  test('a request that arrived over https (x-forwarded-proto, as on Vercel) gets the same Secure, SameSite=None, Partitioned cookie even outside production', async () => {
+    const local = await startApp();
+    try {
+      const login = await local.request('/api/auth/login', { method: 'POST', body: { user_id: USER_ID, password: PASSWORD }, headers: { 'X-Forwarded-Proto': 'https' } });
+      assert.equal(login.status, 200);
+      const header = login.headers.getSetCookie().find(v => v.startsWith(`${SESSION_COOKIE}=`));
+      assert.match(header, /Secure/);
+      assert.match(header, /SameSite=None/);
+      assert.match(header, /Partitioned/);
+      // plain http: Lax, not Secure (SameSite=None without Secure would be dropped)
+      const plain = await local.login();
+      const lax = plain.headers.getSetCookie().find(v => v.startsWith(`${SESSION_COOKIE}=`));
+      assert.match(lax, /SameSite=Lax/);
+      assert.doesNotMatch(lax, /Secure|Partitioned/);
+    } finally {
+      await local.close();
+    }
+  });
+
   test('production cookies are Secure, SameSite=None and Partitioned (so the founder-dashboard frame can sign in)', async () => {
     const local = await startApp({ envOverrides: { NODE_ENV: 'production' } });
     try {
