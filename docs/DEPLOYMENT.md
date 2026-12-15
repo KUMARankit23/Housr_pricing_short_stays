@@ -28,6 +28,17 @@ code.
 
 To add a nicer name, open the `dashboard` project in Vercel → Settings → Domains → Add.
 
+### Shown inside the Housr founder dashboard
+
+The founder dashboard (housr-founder-dashboard.vercel.app) has a "Short-stay pricing" tab that shows this
+dashboard in a frame. Two settings make that work and must stay:
+
+- `dashboard/vercel.json` sends `Content-Security-Policy: frame-ancestors …` naming the founder dashboard
+  (plus `localhost` for local previews) instead of `X-Frame-Options: DENY`. Any other site still cannot frame it.
+- In production the session cookie is `SameSite=None; Secure; Partitioned` (`backend/app.js`, `cookieOptions`),
+  so a sign-in made inside the frame works. The browser keeps that cookie separate from the one on the
+  normal address, so the founder tab asks for the ID and password once per session on its own.
+
 ## How the two Vercel projects are set up
 
 | Project | Root Directory | Config file | What it serves |
