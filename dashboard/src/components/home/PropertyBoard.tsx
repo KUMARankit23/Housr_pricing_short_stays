@@ -90,13 +90,15 @@ interface PropertyBoardProps {
   roomsState: 'ready' | 'loading' | 'error';
   /** On phones the board covers the screen; this closes it. */
   onBack: () => void;
+  /** The word on that button: "Back" (phones), "Close" (the sheet in embed mode). */
+  backLabel?: string;
   onPriceDetails: () => void;
   onHotel: (competitor: Competitor) => void;
   onReviews: () => void;
 }
 
 /** The right-hand scoreboard of one property: its three prices, nearby hotels, rooms and guest rating. */
-export const PropertyBoard: React.FC<PropertyBoardProps> = ({ row, night, roomsState, onBack, onPriceDetails, onHotel, onReviews }) => {
+export const PropertyBoard: React.FC<PropertyBoardProps> = ({ row, night, roomsState, onBack, backLabel = 'Back', onPriceDetails, onHotel, onReviews }) => {
   const { property, cells, cheapest, cheapestSite, rooms } = row;
 
   // Us on top, then the hotels by tonight's MakeMyTrip price (then Goibibo); hotels without a price last.
@@ -119,7 +121,7 @@ export const PropertyBoard: React.FC<PropertyBoardProps> = ({ row, night, roomsS
     <section className="hb-detail" aria-label={`${property.name}: prices, nearby hotels, rooms and guest rating`}>
       <div className="hb-hero">
         <PropertyPhoto name={property.name} className="hb-hero-photo" />
-        <button type="button" className="hb-back" onClick={onBack}><ChevronLeft aria-hidden="true" size={16} />Back</button>
+        <button type="button" className="hb-back" onClick={onBack}><ChevronLeft aria-hidden="true" size={16} />{backLabel}</button>
         {row.soldOut && <span className="hb-pill hb-pill-solid hb-hero-tag"><i aria-hidden="true" />Sold out</span>}
         <div className="hb-hero-title">
           <h2>{property.name}</h2>

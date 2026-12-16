@@ -327,3 +327,70 @@ button.hb-nr:hover { background:var(--hb-soft); }
   .hb-tiles-3 .hb-tile { padding:10px 11px 11px; }
   .hb-tiles-3 .hb-tile dd { font-size:21px; }
 }
+
+/* ---------- embed mode: inside the founder dashboard's frame (?embed=1) ----------
+   The host page has its own sidebar and header, and the frame is about 1100–1200 px wide and
+   750 px tall. So: one slim bar on top (night, city, last check) instead of the sidebar, the list
+   with every column and room to breathe, and the scoreboard as a sheet over the list (a dimmed
+   backdrop, Close, Escape) rather than a drawer that hides half the columns. Colours come from
+   the :root[data-embed="1"] tokens. Nothing here applies without data-embed. */
+.hb-app[data-embed] { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr);
+  --hb-sh:0 1px 2px rgb(26 22 51 / .04), 0 10px 24px -18px rgb(26 22 51 / .16); }
+.hb-embedbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; min-height:50px; padding:8px 20px; background:var(--bg-surface-1); border-bottom:1px solid var(--hb-line); }
+.hb-eb-night { display:flex; align-items:center; gap:8px; flex:0 0 auto; }
+.hb-embedbar .hb-night { padding:0; }
+.hb-embedbar .hb-stepper { width:204px; height:34px; grid-template-columns:30px 1fr 30px; border-radius:10px; }
+.hb-embedbar .hb-datebtn { font-size:13px; }
+.hb-eb-sep { width:1px; height:22px; background:var(--hb-line2); flex:0 0 auto; }
+.hb-embedbar .hb-citylist { flex-direction:row; flex-wrap:wrap; gap:4px; min-width:0; }
+.hb-embedbar .hb-citylist button { width:auto; height:30px; padding:0 11px; border-radius:999px; gap:6px; font-size:12.5px; color:var(--text-secondary); }
+.hb-embedbar .hb-citylist button i { display:none; }
+.hb-embedbar .hb-citylist button[aria-pressed="true"] { background:var(--bg-selected); color:var(--text-on-selected); }
+.hb-embedbar .hb-citylist button[aria-pressed="true"] small { color:inherit; }
+.hb-embedbar .hb-citylist small { margin-left:0; font-size:11.5px; }
+.hb-embedbar .hb-status { margin-left:auto; flex:0 0 auto; padding:0; gap:8px; background:transparent; }
+.hb-embedbar .hb-status > span { display:flex; align-items:baseline; gap:6px; white-space:nowrap; }
+.hb-embedbar .hb-status b { font-size:12.5px; }
+.hb-embedbar .hb-status small { font-size:11.5px; }
+.hb-embedbar .hb-status small::before { content:"· "; }
+.hb-scrim { display:none; }
+
+@media (min-width:861px) {
+  .hb-app[data-embed] .hb-main { grid-template-columns:minmax(0,1fr); padding:18px 20px 28px; }
+  /* The host already says where we are (its header) and the bar says the night and city: no eyebrow, no "Tonight" heading;
+     the page head keeps only the search box. */
+  .hb-app[data-embed] .hb-master { display:flex; flex-direction:column; }
+  .hb-app[data-embed] .hb-master > * { order:3; }
+  .hb-app[data-embed] .hb-kpis { order:1; }
+  .hb-app[data-embed] .hb-pagehead { order:2; margin:2px 0 10px; justify-content:flex-end; }   /* search sits just above the list */
+  .hb-app[data-embed] .hb-pagehead .hb-crumb, .hb-app[data-embed] .hb-pagehead h1 { display:none; }
+  .hb-app[data-embed] .hb-search input { height:36px; }
+  /* tiles take their own height (no half-empty cards) */
+  .hb-app[data-embed] .hb-kpis { align-items:start; }
+  .hb-app[data-embed] .hb-kpi { min-height:0; }
+  /* the ratings line under the name must be readable, also in dark */
+  .hb-app[data-embed] .hb-rt { font-size:12px; color:var(--text-primary); }
+  .hb-app[data-embed] .hb-rt-s small { font-size:11px; }
+  .hb-app[data-embed] .hb-list { margin-bottom:8px; }
+  .hb-app[data-embed] .hb-kpis { grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; }
+  /* every column, with its photo and meter, at any frame width */
+  .hb-app[data-embed] .hb-avatar, .hb-app[data-embed] .hb-meter { display:block; }
+  .hb-app[data-embed] .hb-lh, .hb-app[data-embed] .hb-row { grid-template-columns:minmax(0,1fr) 92px 92px 100px 134px 104px 78px; column-gap:10px; padding-left:16px; padding-right:16px; }
+  .hb-app[data-embed] .hb-row { min-height:56px; padding-top:7px; padding-bottom:7px; }
+  /* no "current" stripe: the sheet shows which property is open */
+  .hb-app[data-embed] .hb-row[aria-current="true"] { background:transparent; }
+  .hb-app[data-embed] .hb-row[aria-current="true"]::before { content:none; }
+  .hb-app[data-embed] .hb-row[aria-current="true"]:hover { background:var(--hb-soft); }
+  /* the scoreboard: a sheet from the right, over a dimmed list */
+  .hb-app[data-embed] .hb-detail { display:none; position:fixed; top:0; right:0; bottom:0; width:min(440px, 92vw); max-height:none; z-index:90; border-radius:0; border-width:0 0 0 1px; box-shadow:-24px 0 48px -16px rgb(26 22 51 / .35); }
+  .hb-app[data-embed] .hb-main[data-phone-open] .hb-detail { display:block; }
+  .hb-app[data-embed] .hb-main[data-phone-open] .hb-scrim { display:block; position:fixed; inset:0; z-index:85; border:0; padding:0; background:rgb(26 22 51 / .55); backdrop-filter:blur(2px); cursor:pointer; }
+  .hb-app[data-embed] .hb-back { display:inline-flex; align-items:center; gap:4px; position:absolute; left:14px; top:14px; z-index:3; height:34px; padding:0 14px 0 9px; border:0; border-radius:999px; background:rgb(255 255 255 / .96); font-size:13px; font-weight:700; color:#1a1633; box-shadow:0 4px 14px rgb(26 22 51 / .25); cursor:pointer; }
+}
+@media (min-width:861px) and (max-width:1040px) {
+  .hb-app[data-embed] .hb-kpis { grid-template-columns:1fr 1fr; }
+}
+/* the few plum colours written into the rules above */
+:root[data-embed="1"] .hb-hero::after { background:linear-gradient(180deg, rgb(26 22 51 / .06) 0%, rgb(26 22 51 / .22) 42%, rgb(26 22 51 / .82) 100%); }
+:root[data-embed="1"] .hb-pill-solid { color:var(--embed-accent); box-shadow:0 4px 14px rgb(26 22 51 / .28); }
+:root[data-embed="1"] .hb-chip[data-best] { box-shadow:0 10px 20px -12px rgb(15 157 110 / .6); }

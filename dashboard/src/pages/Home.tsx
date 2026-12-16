@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { usePricingRecords, useProperties } from '../hooks/usePricingRecords';
 import { useCompSets } from '../hooks/useCompSets';
@@ -6,6 +6,7 @@ import { useRoomAvailability } from '../hooks/useRoomAvailability';
 import { useHousrRatings } from '../hooks/useRatings';
 import { useStayDate } from '../hooks/stayDateContext';
 import { usePropertyFilter } from '../hooks/propertyFilterContext';
+import { embedConfig } from '../lib/embed';
 import { PropertyPhoto } from '../components/brand/PropertyPhoto';
 import { NearbyPill, PropertyBoard, RatingLine, Stars } from '../components/home/PropertyBoard';
 import { CompetitorDetail, PropertyPriceDetail } from '../components/simple/Details';
@@ -73,6 +74,8 @@ export const Home: React.FC<{ onOpenPage: (page: PageId) => void }> = ({ onOpenP
   const [chosen, setChosen] = useState<string | null>(null);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [opened, setOpened] = useState<Opened | null>(null);
+  // Inside the founder dashboard's frame the scoreboard is a sheet over the list (see home.css).
+  const [embed] = useState(() => embedConfig().on);
 
   const all = useMemo(() => buildHomeRows({
     properties: properties.filter(p => filter.matches(p.name, p.city)),
@@ -91,6 +94,16 @@ export const Home: React.FC<{ onOpenPage: (page: PageId) => void }> = ({ onOpenP
   const selected = rows.find(r => r.property.name === chosen) ?? rows[0] ?? null;
 
   const choose = (name: string) => { setChosen(name); setPhoneOpen(true); };
+  const sheetOpen = embed && phoneOpen && selected != null;
+
+  // The sheet: Escape closes it, and Close gets the focus when it opens.
+  useEffect(() => {
+    if (!sheetOpen) return;
+    document.querySelector<HTMLElement>('.hb-detail .hb-back')?.focus();
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setPhoneOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sheetOpen]);
   const pct = summary.rooms?.total ? Math.round((summary.rooms.sold / summary.rooms.total) * 100) : 0;
   const title = relativeDayLabel(stay.night, stay.today) || formatDay(stay.night);
 
@@ -198,12 +211,14 @@ export const Home: React.FC<{ onOpenPage: (page: PageId) => void }> = ({ onOpenP
         <p className="hb-legend">Price for 1 night, with taxes. Green = lowest of the three sites. Nearby hotels are compared on MakeMyTrip. ARR = average price of the rooms sold. Stars under the name = guest rating out of 5 on MakeMyTrip, Goibibo and Google.</p>
       </div>
 
+      {sheetOpen && <button type="button" className="hb-scrim" aria-label="Close the property details" onClick={() => setPhoneOpen(false)} />}
       {selected && (
         <PropertyBoard
           row={selected}
           night={stay.night}
           roomsState={rooms.loading ? 'loading' : rooms.error ? 'error' : 'ready'}
           onBack={() => setPhoneOpen(false)}
+          backLabel={embed ? 'Close' : 'Back'}
           onPriceDetails={() => setOpened({ kind: 'price' })}
           onHotel={competitor => setOpened({ kind: 'hotel', competitor })}
           onReviews={() => { filter.select({ name: selected.property.name, city: selected.property.city }); onOpenPage('reviews'); }}

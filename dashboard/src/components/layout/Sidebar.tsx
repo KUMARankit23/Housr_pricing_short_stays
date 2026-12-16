@@ -23,6 +23,91 @@ const ymd = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit'
 /** The other pages, in the "More" list: the three simple tables first, then charts and setup. */
 const MORE_LIST: { title: string; pages: PageId[] }[] = [{ title: 'Tables', pages: MAIN_TABS }, ...MORE_GROUPS];
 
+/** The night: previous / the date (opens the calendar) / next. Shared by the sidebar and the embed bar. */
+export const NightStepper: React.FC = () => {
+  const stay = useStayDate();
+  const dateRef = useRef<HTMLInputElement>(null);
+  const tag = relativeDayLabel(stay.night, stay.today);
+
+  const openCalendar = () => {
+    const input = dateRef.current;
+    if (!input) return;
+    try { input.showPicker(); } catch { input.focus(); }
+  };
+
+  return (
+    <div className="hb-night">
+      <div className="hb-stepper" role="group" aria-label="Choose a night">
+        <button type="button" onClick={() => stay.shiftNight(-1)} aria-label="Previous night"><ChevronLeft aria-hidden="true" size={16} /></button>
+        <button type="button" className="hb-datebtn" onClick={openCalendar} aria-label={`Night of ${formatDay(stay.night)}. Open the calendar`}>
+          <CalendarDays aria-hidden="true" size={15} />
+          <span>{formatDay(stay.night)}</span>
+          {tag && <span className="hb-pill hb-pill-bad hb-phone-only">{tag}</span>}
+        </button>
+        <button type="button" onClick={() => stay.shiftNight(1)} aria-label="Next night"><ChevronRight aria-hidden="true" size={16} /></button>
+      </div>
+      <input
+        ref={dateRef}
+        type="date"
+        className="hb-date-input"
+        aria-label="Night"
+        tabIndex={-1}
+        value={stay.night}
+        onChange={event => stay.setNight(event.target.value)}
+      />
+    </div>
+  );
+};
+
+/** "Checked 9:33 am · Today, 13 Dec": when the newest price was saved (amber once it is 3 hours old). */
+export const CheckedStatus: React.FC = () => {
+  const stay = useStayDate();
+  const { data: records, loading } = usePricingRecords();
+  const { prices } = useCompSets();
+  // The clock, re-read every minute, so "checked" turns amber when prices get old.
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const last = useMemo(
+    () => newestCapture([...records.map(r => r.capturedAt), ...prices.map(p => p.capturedAt)]),
+    [records, prices]
+  );
+  const lastDate = last == null ? null : new Date(last);
+  const checkedToday = lastDate != null && ymd.format(lastDate) === stay.today;
+  const stale = last != null && now - last > STALE_MS;
+
+  return (
+    <div className="hb-status" role="status" title="The newest price saved. New prices load by themselves every minute.">
+      <i aria-hidden="true" data-stale={stale || last == null || undefined} />
+      <span>
+        <b>{lastDate ? <><span className="hb-status-word">Checked </span>{clock.format(lastDate)}</> : loading ? 'Loading…' : 'Not checked yet'}</b>
+        {lastDate && <small>{checkedToday ? 'Today, ' : ''}{dayMonth.format(lastDate)}</small>}
+      </span>
+    </div>
+  );
+};
+
+/** All cities, then each city with how many properties it has. Shared by the sidebar and the embed bar. */
+export const CityList: React.FC = () => {
+  const filter = usePropertyFilter();
+  return (
+    <div className="hb-citylist" role="group" aria-label="Choose a city">
+      <button type="button" aria-pressed={!filter.city} onClick={() => filter.setCity(null)}>
+        <i aria-hidden="true" />All cities<small>{TRACKED_PROPERTIES.length}</small>
+      </button>
+      {CITIES.map(name => (
+        <button key={name} type="button" aria-pressed={filter.city === name} onClick={() => filter.setCity(filter.city === name ? null : name)}>
+          <i aria-hidden="true" />{name}<small>{COUNT.get(name)}</small>
+        </button>
+      ))}
+    </div>
+  );
+};
+
 interface SidebarProps {
   currentPage: PageId;
   onPageChange: (page: PageId) => void;
@@ -38,24 +123,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
   const stay = useStayDate();
   const filter = usePropertyFilter();
   const { theme, toggleTheme } = useTheme();
-  const { data: records, loading } = usePricingRecords();
-  const { prices } = useCompSets();
   const onMorePage = currentPage !== HOME_PAGE;
   const [moreOpen, setMoreOpen] = useState(onMorePage);
-  const dateRef = useRef<HTMLInputElement>(null);
-  // The clock, re-read every minute, so "checked" turns amber when prices get old.
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const last = useMemo(
-    () => newestCapture([...records.map(r => r.capturedAt), ...prices.map(p => p.capturedAt)]),
-    [records, prices]
-  );
-
   /** Start over: Home, all cities, all properties, tonight. */
   const goHome = () => {
     filter.clear();
@@ -64,20 +133,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
     onPageChange(HOME_PAGE);
   };
 
-  const openCalendar = () => {
-    const input = dateRef.current;
-    if (!input) return;
-    try { input.showPicker(); } catch { input.focus(); }
-  };
-
   const signOut = async () => {
     try { await authService.logout(); } catch (err) { console.error('Sign out error:', err); }
     onSignOut();
   };
 
-  const lastDate = last == null ? null : new Date(last);
-  const checkedToday = lastDate != null && ymd.format(lastDate) === stay.today;
-  const stale = last != null && now - last > STALE_MS;
   const tag = relativeDayLabel(stay.night, stay.today);
 
   return (
@@ -103,38 +163,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
         <span>Night</span>
         {tag && <span className="hb-pill hb-pill-bad">{tag}</span>}
       </div>
-      <div className="hb-night">
-        <div className="hb-stepper" role="group" aria-label="Choose a night">
-          <button type="button" onClick={() => stay.shiftNight(-1)} aria-label="Previous night"><ChevronLeft aria-hidden="true" size={16} /></button>
-          <button type="button" className="hb-datebtn" onClick={openCalendar} aria-label={`Night of ${formatDay(stay.night)}. Open the calendar`}>
-            <CalendarDays aria-hidden="true" size={15} />
-            <span>{formatDay(stay.night)}</span>
-            {tag && <span className="hb-pill hb-pill-bad hb-phone-only">{tag}</span>}
-          </button>
-          <button type="button" onClick={() => stay.shiftNight(1)} aria-label="Next night"><ChevronRight aria-hidden="true" size={16} /></button>
-        </div>
-        <input
-          ref={dateRef}
-          type="date"
-          className="hb-date-input"
-          aria-label="Night"
-          tabIndex={-1}
-          value={stay.night}
-          onChange={event => stay.setNight(event.target.value)}
-        />
-      </div>
+      <NightStepper />
 
       <div className="hb-side-label"><span>City</span></div>
-      <div className="hb-citylist" role="group" aria-label="Choose a city">
-        <button type="button" aria-pressed={!filter.city} onClick={() => filter.setCity(null)}>
-          <i aria-hidden="true" />All cities<small>{TRACKED_PROPERTIES.length}</small>
-        </button>
-        {CITIES.map(name => (
-          <button key={name} type="button" aria-pressed={filter.city === name} onClick={() => filter.setCity(filter.city === name ? null : name)}>
-            <i aria-hidden="true" />{name}<small>{COUNT.get(name)}</small>
-          </button>
-        ))}
-      </div>
+      <CityList />
 
       <nav className="hb-more" aria-label="More pages">
         <button type="button" className="hb-morebtn" aria-expanded={moreOpen} onClick={() => setMoreOpen(open => !open)}>
@@ -170,13 +202,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
       </nav>
 
       <div className="hb-side-foot">
-        <div className="hb-status" role="status" title="The newest price saved. New prices load by themselves every minute.">
-          <i aria-hidden="true" data-stale={stale || last == null || undefined} />
-          <span>
-            <b>{lastDate ? <><span className="hb-status-word">Checked </span>{clock.format(lastDate)}</> : loading ? 'Loading…' : 'Not checked yet'}</b>
-            {lastDate && <small>{checkedToday ? 'Today, ' : ''}{dayMonth.format(lastDate)}</small>}
-          </span>
-        </div>
+        <CheckedStatus />
         <div className="hb-foot-row">
           <button type="button" className="hb-btn hb-refresh" onClick={onRefresh} aria-label="Load the newest prices" title="Load the newest prices">
             <RefreshCw aria-hidden="true" size={15} /><span>Refresh</span>
