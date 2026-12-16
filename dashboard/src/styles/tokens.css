@@ -170,6 +170,119 @@
   --chart-axis:#B49FAA;
 }
 
+/* ---------- 2b. SEMANTIC: EMBED — the founder dashboard's palette ----------
+   Inside the founder dashboard's frame (?embed=1, see src/lib/embed.ts) the app takes that page's
+   colours: indigo accent, grey-violet neutrals, no brand gradient. Green stays for "lowest price",
+   red for "sold out" / "hotels cheaper"; everything else is the accent or a quiet tint of it. */
+:root[data-embed="1"],
+:root[data-embed="1"][data-theme="light"] {
+  --embed-accent:#5c5bbc; --embed-good:#0f9d6e; --embed-warn:#c08a08; --embed-bad:#dc2c4a;
+
+  --brand-coral:var(--embed-accent); --brand-purple:var(--embed-accent); --brand-teal:var(--embed-good); --brand-gold:#b98b5e;
+  --brand-blush:rgb(92 91 188 / .12); --brand-lilac:rgb(92 91 188 / .10); --brand-mint:rgb(15 157 110 / .12);
+  --brand-gradient:linear-gradient(var(--embed-accent), var(--embed-accent));
+  --hero-gradient:linear-gradient(135deg,#2a2866 0%,#1a1633 100%);
+
+  --bg-canvas:#f6f5fb;
+  --bg-surface-1:#ffffff;
+  --bg-surface-2:#faf9ff;
+  --bg-surface-3:#faf9ff;
+  --bg-hover:rgb(92 91 188 / .06);
+  --bg-active:rgb(92 91 188 / .10);
+  --bg-selected:rgb(92 91 188 / .12);
+  --bg-table-header:#faf9ff;
+  --bg-input:#ffffff;
+  --bg-overlay:rgb(26 22 51 / .40);
+
+  --text-primary:#1a1633;
+  --text-secondary:#433c66;
+  --text-muted:#665e85;
+  --text-disabled:#9d96b8;
+  --text-on-action:#ffffff;
+  --text-on-selected:#4a49a6;
+
+  --border-subtle:#ece9f5;
+  --border-default:#e3def0;
+  --border-control:#9d96b8;
+  --border-strong:#cdc7e2;
+
+  --action-bg:#5c5bbc;
+  --action-bg-hover:#4f4eae;
+  --action-bg-active:#434297;
+  --action-text:#4a49a6;
+  --focus-ring:#5c5bbc;
+
+  --success-fg:#0f9d6e; --success-bg:rgb(15 157 110 / .12); --success-border:rgb(15 157 110 / .30);
+  --warning-fg:#8a6305; --warning-bg:rgb(192 138 8 / .14);  --warning-border:rgb(192 138 8 / .30);
+  --danger-fg:#dc2c4a;  --danger-bg:rgb(220 44 74 / .10);   --danger-border:rgb(220 44 74 / .28);
+  --info-fg:#4a49a6;    --info-bg:rgb(92 91 188 / .12);     --info-border:rgb(92 91 188 / .28);
+  --neutral-fg:#665e85; --neutral-bg:rgb(92 91 188 / .07);  --neutral-border:rgb(102 94 133 / .22);
+  --danger-btn-bg:#dc2c4a; --danger-btn-bg-hover:#c0243f;
+
+  --shadow-sm:0 1px 2px rgb(26 22 51 / .04), 0 0 0 1px var(--border-default);
+  --shadow-md:0 10px 30px -12px rgb(26 22 51 / .18), 0 0 0 1px var(--border-default);
+  --shadow-lg:0 24px 48px -16px rgb(26 22 51 / .24), 0 0 0 1px var(--border-default);
+
+  --chart-1:#5c5bbc; --chart-2:#0f9d6e; --chart-3:#c08a08; --chart-4:#9d96b8;
+  --chart-5:#9b9ad9; --chart-6:#6fc9a8; --chart-7:#e0bc6a;
+  --chart-grid:rgb(26 22 51 / .07);
+  --chart-axis:#665e85;
+}
+
+:root[data-embed="1"][data-theme="dark"] {
+  --embed-accent:#7c7be6; --embed-good:#34d399; --embed-warn:#fbbf24; --embed-bad:#fb7185;
+
+  --brand-coral:var(--embed-accent); --brand-purple:var(--embed-accent); --brand-teal:var(--embed-good); --brand-gold:#d9b48c;
+  --brand-blush:rgb(124 123 230 / .16); --brand-lilac:rgb(124 123 230 / .14); --brand-mint:rgb(52 211 153 / .14);
+  --brand-gradient:linear-gradient(var(--embed-accent), var(--embed-accent));
+  --hero-gradient:linear-gradient(135deg,#2a2866 0%,#11101f 100%);
+
+  --bg-canvas:#0b0a1a;
+  --bg-surface-1:#181633;
+  --bg-surface-2:#201d3f;
+  --bg-surface-3:#262252;
+  --bg-hover:rgb(124 123 230 / .08);
+  --bg-active:rgb(124 123 230 / .13);
+  --bg-selected:rgb(124 123 230 / .18);
+  --bg-table-header:#11101f;
+  --bg-input:#11101f;
+  --bg-overlay:rgb(0 0 0 / .6);
+
+  --text-primary:#eef0fb;
+  --text-secondary:#c8c4e6;
+  --text-muted:#9b95c4;
+  --text-disabled:#6a648c;
+  --text-on-action:#ffffff;
+  --text-on-selected:#b9b8f5;
+
+  --border-subtle:#272347;
+  --border-default:#332d57;
+  --border-control:#6a648c;
+  --border-strong:#4b4576;
+
+  --action-bg:#7c7be6;
+  --action-bg-hover:#8e8df0;
+  --action-bg-active:#6b6ad4;
+  --action-text:#a7a6f3;
+  --focus-ring:#7c7be6;
+
+  --success-fg:#34d399; --success-bg:rgb(52 211 153 / .14);  --success-border:rgb(52 211 153 / .35);
+  --warning-fg:#fbbf24; --warning-bg:rgb(251 191 36 / .14);  --warning-border:rgb(251 191 36 / .35);
+  --danger-fg:#fb7185;  --danger-bg:rgb(251 113 133 / .14);  --danger-border:rgb(251 113 133 / .35);
+  --info-fg:#b9b8f5;    --info-bg:rgb(124 123 230 / .18);    --info-border:rgb(124 123 230 / .35);
+  --neutral-fg:#c8c4e6; --neutral-bg:rgb(155 149 196 / .12); --neutral-border:rgb(155 149 196 / .30);
+  --danger-btn-bg:#fb7185; --danger-btn-bg-hover:#f43f5e;
+
+  --shadow-sm:0 0 0 1px var(--border-default);
+  --shadow-md:0 0 0 1px var(--border-default), 0 10px 28px rgb(0 0 0 / .4);
+  --shadow-lg:0 0 0 1px var(--border-strong), 0 20px 40px rgb(0 0 0 / .55);
+
+  --chart-1:#7c7be6; --chart-2:#34d399; --chart-3:#fbbf24; --chart-4:#9b95c4;
+  --chart-5:#b1b0f0; --chart-6:#86e3bd; --chart-7:#fdd77a;
+  --chart-grid:rgb(255 255 255 / .07);
+  --chart-axis:#9b95c4;
+}
+
 /* ---------- ACCESSIBILITY MODES ---------- */
 @media (prefers-contrast: more) {
   :root { --border-default:var(--border-control); --text-muted:var(--text-secondary); }

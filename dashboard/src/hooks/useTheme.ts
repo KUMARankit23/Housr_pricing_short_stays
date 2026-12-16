@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { embedConfig } from '../lib/embed';
 
 type ThemePreference = 'system' | 'light' | 'dark';
 type Theme = Exclude<ThemePreference, 'system'>;
@@ -6,6 +7,9 @@ type Theme = Exclude<ThemePreference, 'system'>;
 const STORAGE_KEY = 'housr-theme';
 
 function readPreference(): ThemePreference {
+  // Inside the founder dashboard's frame the address (or the parent) says which theme.
+  const embedded = embedConfig().theme;
+  if (embedded) return embedded;
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
     return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'light';

@@ -1,5 +1,6 @@
 import { useEffect, useState, FC } from 'react'
 import { Sidebar } from './components/layout/Sidebar'
+import { EmbedBar } from './components/layout/EmbedBar'
 import { Header } from './components/layout/Header'
 import { PageIntro } from './components/layout/PageIntro'
 import { Overview } from './pages/Overview'
@@ -15,6 +16,7 @@ import { Loader } from './components/auth/Loader'
 import { SignIn } from './components/auth/SignIn'
 import { useAuth, setOn401Handler } from './hooks/useAuth'
 import { useEmbedSignIn } from './hooks/useEmbedSignIn'
+import { useEmbed } from './hooks/useEmbed'
 import { StayDateProvider } from './hooks/useStayDate'
 import { PropertyFilterProvider } from './hooks/usePropertyFilter'
 import { PropertyFilterBar } from './components/layout/PropertyFilterBar'
@@ -36,6 +38,8 @@ const App: FC = () => {
   const { state: authState, error: authError, checkSession } = useAuth()
   const [currentPage, setCurrentPage] = useState<PageId>(readPageId)
   const back = useNavHistory()
+  // Inside the founder dashboard's frame (?embed=1): no sidebar, the host's colours.
+  const embed = useEmbed()
 
   // Set up 401 handler to redirect to sign-in
   useEffect(() => {
@@ -153,9 +157,12 @@ const App: FC = () => {
   return (
     <StayDateProvider>
     <PropertyFilterProvider>
-    <div className="hb-app">
-      {/* The sidebar is on every page: night, city, the other pages, last checked, refresh, sign out. */}
-      <Sidebar currentPage={currentPage} onPageChange={handlePageChange} onRefresh={handleRefresh} onSignOut={handleSignOut} />
+    <div className="hb-app" data-embed={embed || undefined}>
+      {/* The sidebar is on every page: night, city, the other pages, last checked, refresh, sign out.
+          Embedded, only its night, city and last check remain, in one bar on top. */}
+      {embed
+        ? <EmbedBar />
+        : <Sidebar currentPage={currentPage} onPageChange={handlePageChange} onRefresh={handleRefresh} onSignOut={handleSignOut} />}
       {currentPage === HOME_PAGE ? (
         <main className="hb-body">
           <PropertyFilterBar currentPage={currentPage} onPageChange={handlePageChange} />
