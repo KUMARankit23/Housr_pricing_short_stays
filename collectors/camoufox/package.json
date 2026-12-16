@@ -9,6 +9,7 @@
     "collect": "node bin/collect.js",
     "dry-run": "node bin/collect.js --dry-run --verbose",
     "login": "node bin/login.js",
+    "live": "node bin/live.js",
     "test": "node --test test/"
   },
   "dependencies": {

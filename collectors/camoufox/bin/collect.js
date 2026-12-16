@@ -6,13 +6,14 @@ const path = require("node:path");
 const { A, Sched, Parse } = require("../src/core.js");
 const { prepareRun, drain, summary } = require("../src/run.js");
 const { openSession } = require("../src/browser.js");
-const { loadSettings, readJson, writeJson, acquireLock } = require("../src/local.js");
-const { createReporter, writeCsv } = require("../src/report.js");
+const { loadSettings, readJson, writeJson, acquireLock, liveLog } = require("../src/local.js");
+const { createReporter, writeCsv, clock } = require("../src/report.js");
 
 const ROOT = path.join(__dirname, "..");
 const STATE_DIR = path.join(ROOT, "state");
 const STATE_FILE = path.join(STATE_DIR, "collector-state.json");
 const LOCK_FILE = path.join(STATE_DIR, "run.lock");
+const LIVE_FILE = path.join(STATE_DIR, "live.log");         // this run's lines, for npm run live
 const STORAGE_FILE = path.join(STATE_DIR, "cookies.json");
 const OUTPUT_DIR = path.join(ROOT, "output");
 const CONFIG_FILE = path.join(STATE_DIR, "config.json");   // written by scripts/setup.ps1 ({ python })
@@ -31,6 +32,7 @@ Options
   --dry-run              read pages and print the rows; nothing is saved to the sheet
   --limit N              load only the first N pages (testing)
   --sites a,b            only these sites: housr, makemytrip, goibibo, google
+  --properties "a,b"     only properties whose name contains one of these (case and spaces ignored)
   --checkin YYYY-MM-DD   another night (today up to 180 days ahead; default tonight, IST)
   --no-skip              also load pages already saved for the night
   --headless             no browser window (sites block headless browsers more often)
@@ -53,6 +55,7 @@ function parseArgs(argv) {
       case "--dry-run": o.dryRun = true; break;
       case "--limit": o.limit = parseInt(val(i), 10); i++; break;
       case "--sites": o.sites = val(i).split(",").map((s) => s.trim()).filter(Boolean); i++; break;
+      case "--properties": o.properties = val(i).split(",").map((s) => s.trim()).filter(Boolean); i++; break;
       case "--checkin": o.checkin = val(i); i++; break;
       case "--no-skip": o.noSkip = true; break;
       case "--headless": o.headless = true; break;
@@ -85,7 +88,8 @@ async function main() {
   catch (e) { console.error(e.message); return 2; }
   if (opts.help) { console.log(HELP); return 0; }
 
-  const reporter = createReporter({ verbose: opts.verbose });
+  const live = liveLog(LIVE_FILE);
+  const reporter = createReporter({ verbose: opts.verbose, live: live.write });
   const log = reporter.log;
   const settings = loadSettings(opts.envFile);
   if (settings.rawUrl && !settings.url) {
@@ -99,6 +103,8 @@ async function main() {
 
   const lock = acquireLock(LOCK_FILE);
   if (!lock.ok) { console.error(`Another run is already going (pid ${lock.held && lock.held.pid}, started ${lock.held && lock.held.startedAt}).`); return 3; }
+
+  live.start();
 
   let stopAsked = false;
   const onSigint = () => {
@@ -119,8 +125,8 @@ async function main() {
       dryRun: opts.dryRun, shouldStop: () => stopAsked, openAndExtract: null
     };
     log({ type: "info", message: `Preparing ${opts.scope} run${opts.dryRun ? " (dry run: nothing is saved)" : ""}…` });
-    const prep = await prepareRun(deps, { scope: opts.scope, checkin: opts.checkin, noSkip: opts.noSkip, sites: opts.sites, limit: opts.limit }, persisted);
-    if (!prep.ok) { console.error(prep.error); return 2; }
+    const prep = await prepareRun(deps, { scope: opts.scope, checkin: opts.checkin, noSkip: opts.noSkip, sites: opts.sites, properties: opts.properties, limit: opts.limit }, persisted);
+    if (!prep.ok) { console.error(prep.error); live.write(`[${clock(Date.now())}] ✖ Run not started: ${prep.error}\n`); return 2; }
     s = prep.state;
     const sk = s.skippedSaved;
     const skippedTotal = sk.own + sk.comp + sk.google + sk.goibiboWeekly;
@@ -148,6 +154,7 @@ async function main() {
     if (sum.failed || s.stopped) code = 1;
   } catch (e) {
     console.error("Run failed: " + (e && e.stack ? e.stack : e));
+    live.write(`[${clock(Date.now())}] ✖ Run failed: ${String((e && e.message) || e).split("\n")[0]}\n`);
     code = 2;
   } finally {
     if (session) await session.close().catch(() => {});

@@ -73,4 +73,16 @@ function acquireLock(file) {
   return { ok: false, held: readJson(file, null) };
 }
 
-module.exports = { readEnvFile, loadSettings, normalizeAppsScriptUrl, readJson, writeJson, acquireLock };
+/**
+ * The live log bin/live.js shows on the Wi-Fi. start() empties it (call it once the run lock is held);
+ * lines before that are dropped. A log that cannot be written never stops a run.
+ */
+function liveLog(file) {
+  let on = false;
+  return {
+    start() { try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, ""); on = true; } catch (e) { on = false; } },
+    write(line) { if (on) try { fs.appendFileSync(file, line); } catch (e) { /* the run matters more */ } }
+  };
+}
+
+module.exports = { readEnvFile, loadSettings, normalizeAppsScriptUrl, readJson, writeJson, acquireLock, alive, liveLog };

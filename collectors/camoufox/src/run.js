@@ -55,6 +55,14 @@ async function prepareRun(deps, opts, persisted = {}) {
   const compGroup = (Number(persisted.compGroupNext) || 0) % A.COMP_GROUPS;
   let work = A.filterScope(A.buildItems(props, A.pickCompGroup(comps, compGroup)), scope).concat(google);
   if (opts.sites && opts.sites.length) work = work.filter((it) => opts.sites.includes(it.site));
+  if (opts.properties && opts.properties.length) {
+    const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const names = [...new Set(work.map((it) => it.property))];
+    const missing = opts.properties.filter((t) => !names.some((n) => norm(n).includes(norm(t))));
+    if (missing.length) return { ok: false, error: `--properties: no property matches ${missing.join(", ")}. Properties: ${names.join("; ")}` };
+    work = work.filter((it) => opts.properties.some((t) => norm(it.property).includes(norm(t))));
+    deps.log({ type: "info", message: "Properties: " + [...new Set(work.map((it) => it.property))].join("; ") });
+  }
 
   const { checkin } = datesFor(A, opts.checkin, now);
   const saved = {};

@@ -38,14 +38,18 @@ function matchesSheet(payload, row) {
   return Math.abs(Number(payload.final) - Number(row.final)) <= 2;
 }
 
-/** Console logger + rows for the CSV. */
-function createReporter({ now = Date.now, out = process.stdout, verbose = false } = {}) {
+/** Console logger + rows for the CSV. `live` (optional) gets every line, page starts included, for bin/live.js. */
+function createReporter({ now = Date.now, out = process.stdout, verbose = false, live = null } = {}) {
   const rows = [];
-  const write = (s) => out.write(`[${clock(now())}] ${s}\n`);
+  const write = (s, toConsole = true) => {
+    const line = `[${clock(now())}] ${s}\n`;
+    if (toConsole) out.write(line);
+    if (live) live(line);
+  };
   function log(e) {
     switch (e.type) {
       case "page_start":
-        if (verbose) write(`${e.retry ? "retry " : `${e.n}/${e.total} `}${label(e.item)} …`);
+        write(`${e.retry ? "retry " : `${e.n}/${e.total} `}${label(e.item)} …`, verbose);
         break;
       case "page_done": {
         const r = e.result;

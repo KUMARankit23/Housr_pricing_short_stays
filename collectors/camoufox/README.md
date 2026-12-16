@@ -48,6 +48,17 @@ npm run collect -- --help             # all options
 Optional: `npm run login` opens Camoufox so you can sign in to MakeMyTrip/Goibibo once; the cookies
 are kept in `state\cookies.json` (this computer only) and used by later runs.
 
+## Watch a run from a phone (same Wi-Fi)
+
+```powershell
+npm run live
+```
+
+Prints an address such as `http://192.168.1.20:8090`. Open it on any phone or computer on the same Wi-Fi to
+see each price as it is read. It follows whichever run is going, however it was started. The page is view
+only: it cannot start, stop or change a run. Devices outside the Wi-Fi's own address range are refused;
+there is no password, so anyone on that Wi-Fi with the address can look.
+
 ## Same rules as the extension
 
 - Pages already saved for the night are not loaded again (`--no-skip` to load them anyway).
