@@ -1,6 +1,6 @@
 import { useEffect, useState, FC } from 'react'
 import { Sidebar } from './components/layout/Sidebar'
-import { EmbedBar } from './components/layout/EmbedBar'
+import { TopBar } from './components/layout/TopBar'
 import { Header } from './components/layout/Header'
 import { PageIntro } from './components/layout/PageIntro'
 import { Overview } from './pages/Overview'
@@ -17,6 +17,7 @@ import { SignIn } from './components/auth/SignIn'
 import { useAuth, setOn401Handler } from './hooks/useAuth'
 import { useEmbedSignIn } from './hooks/useEmbedSignIn'
 import { useEmbed } from './hooks/useEmbed'
+import { usePhone } from './hooks/usePhone'
 import { StayDateProvider } from './hooks/useStayDate'
 import { PropertyFilterProvider } from './hooks/usePropertyFilter'
 import { PropertyFilterBar } from './components/layout/PropertyFilterBar'
@@ -38,8 +39,10 @@ const App: FC = () => {
   const { state: authState, error: authError, checkSession } = useAuth()
   const [currentPage, setCurrentPage] = useState<PageId>(readPageId)
   const back = useNavHistory()
-  // Inside the founder dashboard's frame (?embed=1): no sidebar, the host's colours.
+  // Inside the founder dashboard's frame (?embed=1): no sidebar, that page is the navigation.
   const embed = useEmbed()
+  // Phones: the sidebar turns into the bar on top and carries the night and the city itself.
+  const phone = usePhone()
 
   // Set up 401 handler to redirect to sign-in
   useEffect(() => {
@@ -158,11 +161,11 @@ const App: FC = () => {
     <StayDateProvider>
     <PropertyFilterProvider>
     <div className="hb-app" data-embed={embed || undefined}>
-      {/* The sidebar is on every page: night, city, the other pages, last checked, refresh, sign out.
-          Embedded, only its night, city and last check remain, in one bar on top. */}
-      {embed
-        ? <EmbedBar />
-        : <Sidebar currentPage={currentPage} onPageChange={handlePageChange} onRefresh={handleRefresh} onSignOut={handleSignOut} />}
+      {/* The same look as the founder dashboard's "Short-stay pricing" tab: the pages on the left
+          (in the frame, the founder page's own sidebar does that), one slim bar on top with the
+          night, the city and the last check, the page under it. */}
+      {!embed && <Sidebar currentPage={currentPage} onPageChange={handlePageChange} onRefresh={handleRefresh} onSignOut={handleSignOut} />}
+      {(embed || !phone) && <TopBar />}
       {currentPage === HOME_PAGE ? (
         <main className="hb-body">
           <PropertyFilterBar currentPage={currentPage} onPageChange={handlePageChange} />

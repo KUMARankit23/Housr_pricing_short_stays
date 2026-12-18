@@ -65,7 +65,7 @@ export const PAGES: Record<PageId, PageMeta> = {
     id: 'home', label: 'Home', title: 'Tonight', hint: 'Everything about one night',
     description: 'prices, nearby hotels, rooms and guest rating for one night.',
     banner: 1, bannerProperty: 'Housr 78 Madhapur',
-    takeaways: ['Pick a night on the left.', 'Click a property to see its numbers on the right.']
+    takeaways: ['Pick a night in the bar on top.', 'Click a property to see its numbers.']
   },
   prices: {
     id: 'prices', label: 'Prices', title: 'Prices', hint: 'What we cost',

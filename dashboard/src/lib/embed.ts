@@ -1,10 +1,11 @@
 /**
  * Embed mode: the app inside the Housr founder dashboard's frame.
  *
- * Switched on by `?embed=1` in the address, read once when the page loads. The founder page has its
- * own sidebar, header and (indigo) colours, so in this mode the app drops its own chrome, takes the
- * founder palette (tokens.css, `:root[data-embed="1"]`) and lays the Home page out for a frame of
- * about 1100–1200 px (home.css, `.hb-app[data-embed]`).
+ * Switched on by `?embed=1` in the address, read once when the page loads. The whole site already
+ * has the founder dashboard's look (its palette in tokens.css; the slim bar, the list and the
+ * scoreboard sheet in home.css), so the frame and the site look the same. The only difference in
+ * this mode: the founder page has its own sidebar, so the app leaves its sidebar out
+ * (home.css, `.hb-app[data-embed]`).
  *
  * Theme: `&theme=light|dark` sets the first theme; the parent can switch it later with
  * `postMessage({ housrTheme: 'light' | 'dark' })`. A theme is just a word, so any sender is accepted,

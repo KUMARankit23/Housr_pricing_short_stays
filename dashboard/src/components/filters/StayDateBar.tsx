@@ -53,12 +53,12 @@ export function StayDateBar({ records, loading, forceRange = false, nightOnly = 
   return (
     <section
       aria-label={kind === 'day' ? 'Day' : 'Stay date'}
-      className="rise rounded-lg border border-line bg-surface-1 shadow-sm"
+      className="stay-bar rise rounded-lg border border-line bg-surface-1 shadow-sm"
     >
       <div className="brand-bar rounded-b-none" aria-hidden="true" />
-      <div className="flex flex-col gap-4 p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between">
+      <div className="stay-bar-head flex flex-col gap-4 p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex min-w-0 items-center gap-4">
-          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[var(--brand-blush)] text-[var(--brand-coral)]">
+          <div className="stay-bar-icon grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[var(--brand-blush)] text-[var(--brand-coral)]">
             {mode === 'night' ? <MoonStar aria-hidden="true" size={22} /> : <History aria-hidden="true" size={22} />}
           </div>
           <div className="min-w-0">
@@ -70,7 +70,7 @@ export function StayDateBar({ records, loading, forceRange = false, nightOnly = 
                 </span>
               )}
             </p>
-            <p className="truncate text-lg font-bold text-ink-primary sm:text-xl" aria-live="polite">
+            <p className="stay-bar-date truncate text-lg font-bold text-ink-primary sm:text-xl" aria-live="polite">
               {label}
             </p>
             <p className="mt-0.5 text-xs text-ink-secondary">
@@ -137,7 +137,7 @@ export function StayDateBar({ records, loading, forceRange = false, nightOnly = 
       </div>
 
       {mode === 'night' && (
-        <div className="flex items-center gap-3 border-t border-line px-4 py-3 sm:px-5">
+        <div className="stay-bar-strip flex items-center gap-3 border-t border-line px-4 py-3 sm:px-5">
           <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1" role="list" aria-label={unit === 'day' ? 'Recent days' : 'Recent nights'}>
             {strip.map(day => {
               const has = daySet.has(day);

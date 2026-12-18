@@ -6,7 +6,7 @@ import { useRoomAvailability } from '../hooks/useRoomAvailability';
 import { useHousrRatings } from '../hooks/useRatings';
 import { useStayDate } from '../hooks/stayDateContext';
 import { usePropertyFilter } from '../hooks/propertyFilterContext';
-import { embedConfig } from '../lib/embed';
+import { usePhone } from '../hooks/usePhone';
 import { PropertyPhoto } from '../components/brand/PropertyPhoto';
 import { NearbyPill, PropertyBoard, RatingLine, Stars } from '../components/home/PropertyBoard';
 import { CompetitorDetail, PropertyPriceDetail } from '../components/simple/Details';
@@ -59,8 +59,8 @@ type Opened = { kind: 'price' } | { kind: 'hotel'; competitor: Competitor };
 /**
  * Home: everything about tonight on one page. Four tiles on top, one row per property (its price
  * on our website, MakeMyTrip and Goibibo, how it compares with nearby hotels, rooms sold, ARR), and
- * the chosen property's scoreboard on the right. Same numbers as the Prices, Competitors and
- * Reviews tables, which stay under "More".
+ * the clicked property's scoreboard as a sheet over the list. Same numbers as the Prices,
+ * Competitors and Reviews tables, which stay under "More".
  */
 export const Home: React.FC<{ onOpenPage: (page: PageId) => void }> = ({ onOpenPage }) => {
   const { data: records, loading, error, retry } = usePricingRecords();
@@ -74,8 +74,8 @@ export const Home: React.FC<{ onOpenPage: (page: PageId) => void }> = ({ onOpenP
   const [chosen, setChosen] = useState<string | null>(null);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [opened, setOpened] = useState<Opened | null>(null);
-  // Inside the founder dashboard's frame the scoreboard is a sheet over the list (see home.css).
-  const [embed] = useState(() => embedConfig().on);
+  // The scoreboard is a sheet over the list (see home.css); on phones it takes the whole screen.
+  const phone = usePhone();
 
   const all = useMemo(() => buildHomeRows({
     properties: properties.filter(p => filter.matches(p.name, p.city)),
@@ -94,7 +94,7 @@ export const Home: React.FC<{ onOpenPage: (page: PageId) => void }> = ({ onOpenP
   const selected = rows.find(r => r.property.name === chosen) ?? rows[0] ?? null;
 
   const choose = (name: string) => { setChosen(name); setPhoneOpen(true); };
-  const sheetOpen = embed && phoneOpen && selected != null;
+  const sheetOpen = !phone && phoneOpen && selected != null;
 
   // The sheet: Escape closes it, and Close gets the focus when it opens.
   useEffect(() => {
@@ -218,7 +218,7 @@ export const Home: React.FC<{ onOpenPage: (page: PageId) => void }> = ({ onOpenP
           night={stay.night}
           roomsState={rooms.loading ? 'loading' : rooms.error ? 'error' : 'ready'}
           onBack={() => setPhoneOpen(false)}
-          backLabel={embed ? 'Close' : 'Back'}
+          backLabel={phone ? 'Back' : 'Close'}
           onPriceDetails={() => setOpened({ kind: 'price' })}
           onHotel={competitor => setOpened({ kind: 'hotel', competitor })}
           onReviews={() => { filter.select({ name: selected.property.name, city: selected.property.city }); onOpenPage('reviews'); }}

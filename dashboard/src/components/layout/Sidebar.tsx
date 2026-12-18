@@ -12,6 +12,7 @@ import { newestCapture } from './LastFetched';
 import { CITIES, TRACKED_PROPERTIES, cityOfProperty } from '../../lib/portfolio';
 import { HOME_PAGE, MAIN_TABS, MORE_GROUPS, PAGES, type PageId } from '../../lib/pageMeta';
 import { formatDay, relativeDayLabel } from '../../lib/stayDate';
+import { usePhone } from '../../hooks/usePhone';
 
 /** How many of our properties are in each city. */
 const COUNT = new Map(CITIES.map(city => [city, TRACKED_PROPERTIES.filter(name => cityOfProperty(name) === city).length]));
@@ -23,7 +24,7 @@ const ymd = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit'
 /** The other pages, in the "More" list: the three simple tables first, then charts and setup. */
 const MORE_LIST: { title: string; pages: PageId[] }[] = [{ title: 'Tables', pages: MAIN_TABS }, ...MORE_GROUPS];
 
-/** The night: previous / the date (opens the calendar) / next. Shared by the sidebar and the embed bar. */
+/** The night: previous / the date (opens the calendar) / next. Shared by the top bar and the phone bar. */
 export const NightStepper: React.FC = () => {
   const stay = useStayDate();
   const dateRef = useRef<HTMLInputElement>(null);
@@ -91,7 +92,7 @@ export const CheckedStatus: React.FC = () => {
   );
 };
 
-/** All cities, then each city with how many properties it has. Shared by the sidebar and the embed bar. */
+/** All cities, then each city with how many properties it has. Shared by the top bar and the phone bar. */
 export const CityList: React.FC = () => {
   const filter = usePropertyFilter();
   return (
@@ -116,13 +117,15 @@ interface SidebarProps {
 }
 
 /**
- * The left sidebar (a top bar on phones), on every page: logo (home), the night, the city filter,
- * the other pages under "More", when prices were last checked, Refresh, theme and sign out.
+ * The left sidebar, on every page: logo (home), Home, the other pages under "More", Refresh, theme
+ * and sign out. The night, the city filter and the last check are in the bar above the page
+ * (TopBar). On phones this turns into the bar on top and carries those three itself.
  */
 export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onRefresh, onSignOut }) => {
   const stay = useStayDate();
   const filter = usePropertyFilter();
   const { theme, toggleTheme } = useTheme();
+  const phone = usePhone();
   const onMorePage = currentPage !== HOME_PAGE;
   const [moreOpen, setMoreOpen] = useState(onMorePage);
   /** Start over: Home, all cities, all properties, tonight. */
@@ -138,10 +141,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
     onSignOut();
   };
 
-  const tag = relativeDayLabel(stay.night, stay.today);
-
   return (
-    <aside className="hb-side" aria-label="Navigation and filters">
+    <aside className="hb-side" aria-label={phone ? 'Navigation and filters' : 'Navigation'}>
       <button type="button" className="hb-brand" onClick={goHome} aria-label="Housr home" title="Home: tonight, all cities">
         <HousrLogo height={24} />
         <span>Short stays</span>
@@ -159,14 +160,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
         <span>Home</span>
       </button>
 
-      <div className="hb-side-label">
-        <span>Night</span>
-        {tag && <span className="hb-pill hb-pill-bad">{tag}</span>}
-      </div>
-      <NightStepper />
-
-      <div className="hb-side-label"><span>City</span></div>
-      <CityList />
+      {phone && <NightStepper />}
+      {phone && <CityList />}
 
       <nav className="hb-more" aria-label="More pages">
         <button type="button" className="hb-morebtn" aria-expanded={moreOpen} onClick={() => setMoreOpen(open => !open)}>
@@ -202,7 +197,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
       </nav>
 
       <div className="hb-side-foot">
-        <CheckedStatus />
+        {phone && <CheckedStatus />}
         <div className="hb-foot-row">
           <button type="button" className="hb-btn hb-refresh" onClick={onRefresh} aria-label="Load the newest prices" title="Load the newest prices">
             <RefreshCw aria-hidden="true" size={15} /><span>Refresh</span>

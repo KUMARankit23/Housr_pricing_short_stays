@@ -1,23 +1,25 @@
-/* The app shell (sidebar) and the Home page ("Tonight"): tiles, the property list and the
-   selected property's scoreboard. Every class starts with hb- so nothing here touches other pages.
-   Colours come from tokens.css, so the dark theme follows. */
+/* The app shell and the Home page ("Tonight"), in the look of the Housr founder dashboard's
+   "Short-stay pricing" tab: the pages on the left, one slim bar on top (night, city, last check),
+   then the tiles, the property list with every column, and the chosen property's scoreboard as a
+   sheet over the list. Inside that tab's frame (?embed=1, data-embed) only the sidebar is left
+   out, because the founder page has its own. Every class starts with hb- so nothing here touches
+   other pages. Colours come from tokens.css, so the dark theme follows. */
 
 .hb-app { --hb-soft:var(--bg-hover); --hb-soft2:var(--bg-active); --hb-line:var(--border-subtle); --hb-line2:var(--border-default);
-  --hb-faint:var(--text-disabled); --hb-sh:0 1px 2px rgb(36 26 36 / .04), 0 12px 28px -18px rgb(76 30 60 / .22);
-  display:grid; grid-template-columns:204px minmax(0,1fr); height:100vh; height:100dvh; overflow:hidden; background:var(--bg-canvas); color:var(--text-primary); }
+  --hb-faint:var(--text-disabled); --hb-sh:0 1px 2px rgb(26 22 51 / .04), 0 10px 24px -18px rgb(26 22 51 / .16);
+  display:grid; grid-template-columns:204px minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); height:100vh; height:100dvh; overflow:hidden; background:var(--bg-canvas); color:var(--text-primary); }
+.hb-app[data-embed] { grid-template-columns:minmax(0,1fr); }
 .hb-body { min-width:0; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
 .hb-body-page { display:flex; flex-direction:column; overflow:hidden; }
 .hb-app .rotate-180 { transform:rotate(180deg); }
 
-/* ---------- sidebar ---------- */
-.hb-side { display:flex; flex-direction:column; min-height:0; overflow-y:auto; padding:20px 12px 14px; background:var(--bg-surface-1); border-right:1px solid var(--hb-line); scrollbar-width:thin; }
+/* ---------- sidebar: the pages (on phones it is the bar on top, with the night and city too) ---------- */
+.hb-side { grid-row:1 / -1; display:flex; flex-direction:column; min-height:0; overflow-y:auto; padding:20px 12px 14px; background:var(--bg-surface-1); border-right:1px solid var(--hb-line); scrollbar-width:thin; }
 .hb-brand { display:flex; align-items:center; gap:8px; padding:2px 8px 18px; border:0; background:none; cursor:pointer; text-align:left; }
 .hb-brand span { font-size:9.5px; font-weight:700; letter-spacing:.07em; white-space:nowrap; text-transform:uppercase; color:var(--text-muted); padding-left:8px; border-left:1px solid var(--hb-line2); line-height:16px; }
 .hb-home { display:flex; align-items:center; gap:10px; width:100%; margin-bottom:6px; padding:9px 10px; border:0; border-radius:9px; background:transparent; color:var(--text-secondary); font-size:13px; font-weight:700; text-align:left; cursor:pointer; }
 .hb-home:hover { background:var(--hb-soft); color:var(--text-primary); }
 .hb-home[aria-current="page"] { background:var(--brand-blush); color:var(--text-on-selected); }
-.hb-side-label { display:flex; align-items:center; justify-content:space-between; padding:10px 8px 7px; font-size:10.5px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--text-muted); }
-.hb-side-label .hb-pill { letter-spacing:0; text-transform:none; }
 .hb-night { position:relative; padding:0 2px; }
 .hb-stepper { display:grid; grid-template-columns:34px 1fr 34px; height:40px; border:1px solid var(--hb-line2); border-radius:12px; background:var(--bg-surface-1); overflow:hidden; }
 .hb-stepper button { border:0; background:transparent; display:grid; place-items:center; color:var(--text-secondary); cursor:pointer; }
@@ -65,11 +67,11 @@
 .hb-pill-bad { background:var(--danger-bg); color:var(--danger-fg); }
 .hb-pill-warn { background:var(--warning-bg); color:var(--warning-fg); }
 .hb-pill-full { background:var(--info-bg); color:var(--info-fg); }
-.hb-pill-solid { background:#fff; color:#6E2B72; height:26px; padding:0 11px; font-size:12px; box-shadow:0 4px 14px rgb(36 26 36 / .28); }
+.hb-pill-solid { background:#fff; color:var(--founder-accent); height:26px; padding:0 11px; font-size:12px; box-shadow:0 4px 14px rgb(26 22 51 / .28); }
 .hb-pill-sm { height:18px; padding:0 7px; font-size:10.5px; }
 
 /* ---------- page ---------- */
-.hb-main { min-width:0; padding:22px 22px 24px; display:grid; grid-template-columns:minmax(0,1fr) 392px; gap:18px; align-items:start; font-size:14px; line-height:1.4; }
+.hb-main { min-width:0; padding:18px 20px 28px; display:grid; grid-template-columns:minmax(0,1fr); gap:18px; align-items:start; font-size:14px; line-height:1.4; }
 .hb-master { min-width:0; }
 .hb-pagehead { display:flex; align-items:flex-end; gap:16px; margin-bottom:14px; }
 .hb-crumb { font-size:10.5px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--text-muted); margin:0 0 2px; }
@@ -101,7 +103,7 @@
 .hb-bar { display:block; height:7px; border-radius:999px; background:var(--hb-soft2); overflow:hidden; }
 .hb-bar i { display:block; height:100%; border-radius:999px; background:var(--brand-purple); }
 .hb-kpi .hb-bar { margin-top:9px; }
-.hb-stars { position:relative; display:block; width:80px; height:14px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23E2D3DA' d='M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.6 6.1 20.7l1.2-6.6L2.5 9.5l6.6-.9z'/%3E%3C/svg%3E") 0 0/16px 14px repeat-x; }
+.hb-stars { position:relative; display:block; width:80px; height:14px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23E3DEF0' d='M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.6 6.1 20.7l1.2-6.6L2.5 9.5l6.6-.9z'/%3E%3C/svg%3E") 0 0/16px 14px repeat-x; }
 .hb-stars i { position:absolute; left:0; top:0; bottom:0; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23B98B5E' d='M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.6 6.1 20.7l1.2-6.6L2.5 9.5l6.6-.9z'/%3E%3C/svg%3E") 0 0/16px 14px repeat-x; }
 .hb-kpi .hb-stars { margin-top:11px; }
 :root[data-theme="dark"] .hb-stars { background-blend-mode:normal; opacity:.95; filter:none; }
@@ -110,14 +112,12 @@
 
 /* list */
 .hb-list { background:var(--bg-surface-1); border:1px solid var(--hb-line); border-radius:18px; box-shadow:var(--hb-sh); overflow:hidden; }
-.hb-lh, .hb-row { display:grid; grid-template-columns:minmax(0,1fr) 90px 90px 96px 128px 100px 72px; column-gap:8px; align-items:center; padding:0 14px; }
+.hb-lh, .hb-row { display:grid; grid-template-columns:minmax(0,1fr) 92px 92px 100px 134px 104px 78px; column-gap:10px; align-items:center; padding:0 16px; }
 .hb-lh { height:34px; font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); background:var(--bg-table-header); border-bottom:1px solid var(--hb-line); white-space:nowrap; }
 .hb-lh .hb-r { text-align:right; padding-right:7px; }
 .hb-row { width:100%; min-height:46px; border:0; border-top:1px solid var(--hb-line); background:transparent; text-align:left; position:relative; cursor:pointer; color:inherit; font:inherit; }
 .hb-lh + .hb-row { border-top:0; }
 .hb-row:hover { background:var(--hb-soft); }
-.hb-row[aria-current="true"] { background:rgb(120 110 125 / .11); }
-.hb-row[aria-current="true"]::before { content:""; position:absolute; left:0; top:8px; bottom:8px; width:3px; border-radius:0 3px 3px 0; background:var(--brand-gradient); }
 .hb-c-name { display:flex; align-items:center; gap:9px; min-width:0; }
 .hb-avatar { width:30px; height:30px; border-radius:9px; flex:0 0 auto; overflow:hidden; }
 .hb-nm { min-width:0; display:block; }
@@ -145,12 +145,13 @@
 .hb-empty { margin:0; padding:28px 16px; text-align:center; color:var(--text-muted); font-weight:600; }
 .hb-legend { margin:10px 4px 0; font-size:11.5px; color:var(--text-muted); }
 
-/* ---------- the selected property ---------- */
-.hb-detail { position:sticky; top:22px; max-height:calc(100dvh - 46px); overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; background:var(--bg-surface-1); border:1px solid var(--hb-line); border-radius:18px; box-shadow:var(--hb-sh); }
+/* ---------- the selected property (a sheet over the list; the whole screen on phones) ---------- */
+.hb-scrim { display:none; }
+.hb-detail { display:none; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; background:var(--bg-surface-1); border:1px solid var(--hb-line); border-radius:18px; box-shadow:var(--hb-sh); }
 .hb-hero { position:relative; height:140px; background:var(--hb-soft2); }
 .hb-hero-photo { width:100%; height:100%; border-radius:0; aspect-ratio:auto; }
 .hb-hero-photo img { width:100%; height:100%; object-fit:cover; display:block; }
-.hb-hero::after { content:""; position:absolute; inset:0; background:linear-gradient(180deg, rgb(36 26 36 / .06) 0%, rgb(36 26 36 / .22) 42%, rgb(36 26 36 / .82) 100%); pointer-events:none; }
+.hb-hero::after { content:""; position:absolute; inset:0; background:linear-gradient(180deg, rgb(26 22 51 / .06) 0%, rgb(26 22 51 / .22) 42%, rgb(26 22 51 / .82) 100%); pointer-events:none; }
 .hb-hero-tag { position:absolute; right:14px; top:14px; z-index:2; }
 .hb-hero-title { position:absolute; left:18px; right:18px; bottom:12px; z-index:2; color:#fff; }
 .hb-hero-title h2 { margin:0; font-size:20px; font-weight:800; letter-spacing:-.02em; line-height:1.2; color:#fff; }
@@ -171,7 +172,7 @@
 .hb-chip-v { display:block; margin-top:2px; font-size:21px; font-weight:800; letter-spacing:-.025em; line-height:1.2; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .hb-chip-s { display:flex; align-items:center; gap:4px; margin-top:3px; font-size:11.5px; font-weight:700; color:var(--text-muted); min-height:16px; font-variant-numeric:tabular-nums; }
 .hb-chip-s .price-from { font-size:10.5px; font-weight:600; }
-.hb-chip[data-best] { background:var(--success-fg); border-color:var(--success-fg); color:#fff; box-shadow:0 10px 20px -12px rgb(11 127 122 / .7); }
+.hb-chip[data-best] { background:var(--success-fg); border-color:var(--success-fg); color:#fff; box-shadow:0 10px 20px -12px rgb(15 157 110 / .6); }
 :root[data-theme="dark"] .hb-chip[data-best] { color:#10201F; }
 .hb-chip[data-best] .hb-chip-l { color:inherit; opacity:.85; }
 .hb-chip[data-best] .hb-chip-s { color:inherit; }
@@ -210,31 +211,60 @@ button.hb-nr:hover { background:var(--hb-soft); }
 .hb-tile[data-zero] dd { color:var(--info-fg); }
 .hb-tile dd.hb-tile-stars { padding-top:6px; margin-top:0; }
 
-/* ---------- narrower desktop ---------- */
-/* Two panes with less room: no photo or meter in the list. */
-@media (min-width:1381px) and (max-width:1499px) {
-  .hb-avatar { display:none; }
-  .hb-meter { display:none; }
-  .hb-lh, .hb-row { grid-template-columns:minmax(0,1fr) 84px 84px 92px 124px 62px 66px; column-gap:6px; }
-}
-/* Not wide enough for two panes: the scoreboard slides over from the right when a row is clicked. */
-@media (min-width:861px) and (max-width:1380px) {
-  .hb-app { grid-template-columns:196px minmax(0,1fr); }
-  .hb-brand span { display:none; }
-  .hb-stepper { grid-template-columns:28px 1fr 28px; }
-  .hb-main { grid-template-columns:minmax(0,1fr); padding:22px 18px 24px; }
-  .hb-detail { display:none; position:fixed; top:0; right:0; bottom:0; width:420px; max-height:none; z-index:80; border-radius:0; border-width:0 0 0 1px; box-shadow:-24px 0 48px -16px rgb(36 26 36 / .30); }
+/* ---------- the bar on top: night, city, last check ---------- */
+.hb-topbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; min-height:50px; padding:8px 20px; background:var(--bg-surface-1); border-bottom:1px solid var(--hb-line); }
+.hb-tb-night { display:flex; align-items:center; gap:8px; flex:0 0 auto; }
+.hb-topbar .hb-night { padding:0; }
+.hb-topbar .hb-stepper { width:204px; height:34px; grid-template-columns:30px 1fr 30px; border-radius:10px; }
+.hb-topbar .hb-datebtn { font-size:13px; }
+.hb-tb-sep { width:1px; height:22px; background:var(--hb-line2); flex:0 0 auto; }
+.hb-topbar .hb-citylist { flex-direction:row; flex-wrap:wrap; gap:4px; min-width:0; }
+.hb-topbar .hb-citylist button { width:auto; height:30px; padding:0 11px; border-radius:999px; gap:6px; font-size:12.5px; color:var(--text-secondary); }
+.hb-topbar .hb-citylist button i { display:none; }
+.hb-topbar .hb-citylist button[aria-pressed="true"] { background:var(--bg-selected); color:var(--text-on-selected); }
+.hb-topbar .hb-citylist button[aria-pressed="true"] small { color:inherit; }
+.hb-topbar .hb-citylist small { margin-left:0; font-size:11.5px; }
+.hb-topbar .hb-status { margin-left:auto; flex:0 0 auto; padding:0; gap:8px; background:transparent; }
+.hb-topbar .hb-status > span { display:flex; align-items:baseline; gap:6px; white-space:nowrap; }
+.hb-topbar .hb-status b { font-size:12.5px; }
+.hb-topbar .hb-status small { font-size:11.5px; }
+.hb-topbar .hb-status small::before { content:"· "; }
+
+/* ---------- desktop ---------- */
+@media (min-width:861px) {
+  /* The bar says the night and the city: no eyebrow, no "Tonight" heading; the page head keeps only the search box. */
+  .hb-master { display:flex; flex-direction:column; }
+  .hb-master > * { order:3; }
+  .hb-kpis { order:1; grid-template-columns:repeat(4, minmax(0,1fr)); align-items:start; }   /* tiles take their own height (no half-empty cards) */
+  .hb-pagehead { order:2; margin:2px 0 10px; justify-content:flex-end; }   /* search sits just above the list */
+  .hb-pagehead .hb-crumb, .hb-pagehead h1 { display:none; }
+  .hb-search input { height:36px; }
+  .hb-kpi { min-height:0; }
+  /* the ratings line under the name must be readable, also in dark */
+  .hb-rt { font-size:12px; color:var(--text-primary); }
+  .hb-rt-s small { font-size:11px; }
+  .hb-list { margin-bottom:8px; }
+  .hb-row { min-height:56px; padding-top:7px; padding-bottom:7px; }
+  /* the scoreboard: a sheet from the right, over a dimmed list (Close, Escape or a click outside) */
+  .hb-detail { position:fixed; top:0; right:0; bottom:0; width:min(440px, 92vw); z-index:90; border-radius:0; border-width:0 0 0 1px; box-shadow:-24px 0 48px -16px rgb(26 22 51 / .35); }
   .hb-main[data-phone-open] .hb-detail { display:block; }
-  .hb-back { display:inline-flex; align-items:center; gap:4px; position:absolute; left:14px; top:14px; z-index:3; height:34px; padding:0 14px 0 9px; border:0; border-radius:999px; background:rgb(255 255 255 / .96); font-size:13px; font-weight:700; color:#241A24; box-shadow:0 4px 14px rgb(36 26 36 / .25); cursor:pointer; }
-  .hb-row[aria-current="true"] { background:transparent; }
-  .hb-row[aria-current="true"]::before { content:none; }
-  .hb-row[aria-current="true"]:hover { background:var(--hb-soft); }
+  .hb-main[data-phone-open] .hb-scrim { display:block; position:fixed; inset:0; z-index:85; border:0; padding:0; background:rgb(26 22 51 / .55); backdrop-filter:blur(2px); cursor:pointer; }
+  .hb-back { display:inline-flex; align-items:center; gap:4px; position:absolute; left:14px; top:14px; z-index:3; height:34px; padding:0 14px 0 9px; border:0; border-radius:999px; background:rgb(255 255 255 / .96); font-size:13px; font-weight:700; color:#1a1633; box-shadow:0 4px 14px rgb(26 22 51 / .25); cursor:pointer; }
 }
-@media (min-width:861px) and (max-width:1080px) {
+/* Less room for the page: two tiles a row (the frame is as wide as the window, the site has the sidebar beside it). */
+@media (min-width:861px) and (max-width:1040px) {
   .hb-kpis { grid-template-columns:1fr 1fr; }
-  .hb-avatar { display:none; }
-  .hb-meter { display:none; }
-  .hb-lh, .hb-row { grid-template-columns:minmax(0,1fr) 84px 84px 92px 124px 62px 66px; column-gap:6px; }
+}
+@media (min-width:1041px) and (max-width:1244px) {
+  .hb-app:not([data-embed]) .hb-kpis { grid-template-columns:1fr 1fr; }
+}
+/* A small window with the sidebar: no photo or meter in the list, tighter columns. */
+@media (min-width:861px) and (max-width:1120px) {
+  .hb-app:not([data-embed]) { grid-template-columns:184px minmax(0,1fr); }
+  .hb-app:not([data-embed]) .hb-brand span { display:none; }
+  .hb-app:not([data-embed]) .hb-refresh span, .hb-app:not([data-embed]) .hb-tb-sep { display:none; }
+  .hb-app:not([data-embed]) .hb-avatar, .hb-app:not([data-embed]) .hb-meter { display:none; }
+  .hb-app:not([data-embed]) .hb-lh, .hb-app:not([data-embed]) .hb-row { grid-template-columns:minmax(0,1fr) 84px 84px 92px 124px 62px 66px; column-gap:6px; }
 }
 
 /* ---------- phone ---------- */
@@ -242,7 +272,7 @@ button.hb-nr:hover { background:var(--hb-soft); }
   .hb-app { display:flex; flex-direction:column; }
   .hb-side { position:relative; display:block; flex:0 0 auto; overflow:visible; padding:12px 16px; border-right:0; border-bottom:1px solid var(--hb-line); }
   .hb-brand { padding:4px 0 12px; height:44px; }
-  .hb-brand span, .hb-side-label { display:none; }
+  .hb-brand span { display:none; }
   .hb-phone-only, .hb-pill.hb-phone-only { display:inline-flex; }
   .hb-night { padding:0; }
   .hb-stepper { height:44px; grid-template-columns:46px 1fr 46px; }
@@ -260,7 +290,7 @@ button.hb-nr:hover { background:var(--hb-soft); }
   .hb-more { position:absolute; right:16px; top:12px; margin:0; padding:0; border:0; z-index:40; }
   .hb-morebtn { width:auto; height:36px; padding:0 11px; border:1px solid var(--hb-line2); gap:6px; background:var(--bg-surface-1); }
   .hb-morebtn svg:last-child { display:none; }
-  .hb-morelist { position:absolute; right:0; top:42px; width:220px; max-height:70vh; overflow-y:auto; padding:8px; background:var(--bg-surface-1); border:1px solid var(--hb-line2); border-radius:16px; box-shadow:0 24px 48px -16px rgb(76 30 60 / .30); }
+  .hb-morelist { position:absolute; right:0; top:42px; width:220px; max-height:70vh; overflow-y:auto; padding:8px; background:var(--bg-surface-1); border:1px solid var(--hb-line2); border-radius:16px; box-shadow:0 24px 48px -16px rgb(26 22 51 / .24); }
   .hb-side-foot { position:absolute; left:104px; right:148px; top:12px; margin:0; padding:0; border:0; flex-direction:row; align-items:center; justify-content:flex-end; gap:6px; }
   .hb-status { background:transparent; padding:0; gap:7px; min-width:0; }
   .hb-status small { display:none; }
@@ -286,8 +316,6 @@ button.hb-nr:hover { background:var(--hb-soft); }
   .hb-lh { display:none; }
   .hb-row { grid-template-columns:repeat(3, minmax(0,1fr)); column-gap:6px; row-gap:7px; padding:10px 14px; align-items:start; }
   .hb-row:first-of-type { border-top:0; }
-  .hb-row[aria-current="true"] { background:transparent; }
-  .hb-row[aria-current="true"]::before { content:none; }
   .hb-c-name { grid-column:1 / -1; gap:10px; }
   .hb-nm b { padding-right:124px; }
   .hb-avatar { width:32px; height:32px; }
@@ -306,11 +334,11 @@ button.hb-nr:hover { background:var(--hb-soft); }
   .hb-rm { min-height:20px; gap:6px; }
   .hb-meter { flex-basis:24px; }
 
-  .hb-detail { display:none; position:fixed; inset:0; z-index:80; max-height:none; border:0; border-radius:0; overflow:auto; }
+  .hb-detail { position:fixed; inset:0; z-index:80; border:0; border-radius:0; overflow:auto; }
   .hb-main[data-phone-open] .hb-detail { display:block; }
   .hb-hero { height:176px; }
   .hb-hero-tag { top:16px; right:16px; }
-  .hb-back { display:inline-flex; align-items:center; gap:4px; position:absolute; left:14px; top:14px; z-index:3; height:38px; padding:0 14px 0 9px; border:0; border-radius:999px; background:rgb(255 255 255 / .96); font-size:13.5px; font-weight:700; color:#241A24; box-shadow:0 4px 14px rgb(36 26 36 / .25); cursor:pointer; }
+  .hb-back { display:inline-flex; align-items:center; gap:4px; position:absolute; left:14px; top:14px; z-index:3; height:38px; padding:0 14px 0 9px; border:0; border-radius:999px; background:rgb(255 255 255 / .96); font-size:13.5px; font-weight:700; color:#1a1633; box-shadow:0 4px 14px rgb(26 22 51 / .25); cursor:pointer; }
   .hb-hero-title { left:16px; right:16px; bottom:16px; }
   .hb-hero-title h2 { font-size:23px; }
   .hb-sec { padding:16px 16px 18px; }
@@ -327,70 +355,3 @@ button.hb-nr:hover { background:var(--hb-soft); }
   .hb-tiles-3 .hb-tile { padding:10px 11px 11px; }
   .hb-tiles-3 .hb-tile dd { font-size:21px; }
 }
-
-/* ---------- embed mode: inside the founder dashboard's frame (?embed=1) ----------
-   The host page has its own sidebar and header, and the frame is about 1100–1200 px wide and
-   750 px tall. So: one slim bar on top (night, city, last check) instead of the sidebar, the list
-   with every column and room to breathe, and the scoreboard as a sheet over the list (a dimmed
-   backdrop, Close, Escape) rather than a drawer that hides half the columns. Colours come from
-   the :root[data-embed="1"] tokens. Nothing here applies without data-embed. */
-.hb-app[data-embed] { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr);
-  --hb-sh:0 1px 2px rgb(26 22 51 / .04), 0 10px 24px -18px rgb(26 22 51 / .16); }
-.hb-embedbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; min-height:50px; padding:8px 20px; background:var(--bg-surface-1); border-bottom:1px solid var(--hb-line); }
-.hb-eb-night { display:flex; align-items:center; gap:8px; flex:0 0 auto; }
-.hb-embedbar .hb-night { padding:0; }
-.hb-embedbar .hb-stepper { width:204px; height:34px; grid-template-columns:30px 1fr 30px; border-radius:10px; }
-.hb-embedbar .hb-datebtn { font-size:13px; }
-.hb-eb-sep { width:1px; height:22px; background:var(--hb-line2); flex:0 0 auto; }
-.hb-embedbar .hb-citylist { flex-direction:row; flex-wrap:wrap; gap:4px; min-width:0; }
-.hb-embedbar .hb-citylist button { width:auto; height:30px; padding:0 11px; border-radius:999px; gap:6px; font-size:12.5px; color:var(--text-secondary); }
-.hb-embedbar .hb-citylist button i { display:none; }
-.hb-embedbar .hb-citylist button[aria-pressed="true"] { background:var(--bg-selected); color:var(--text-on-selected); }
-.hb-embedbar .hb-citylist button[aria-pressed="true"] small { color:inherit; }
-.hb-embedbar .hb-citylist small { margin-left:0; font-size:11.5px; }
-.hb-embedbar .hb-status { margin-left:auto; flex:0 0 auto; padding:0; gap:8px; background:transparent; }
-.hb-embedbar .hb-status > span { display:flex; align-items:baseline; gap:6px; white-space:nowrap; }
-.hb-embedbar .hb-status b { font-size:12.5px; }
-.hb-embedbar .hb-status small { font-size:11.5px; }
-.hb-embedbar .hb-status small::before { content:"· "; }
-.hb-scrim { display:none; }
-
-@media (min-width:861px) {
-  .hb-app[data-embed] .hb-main { grid-template-columns:minmax(0,1fr); padding:18px 20px 28px; }
-  /* The host already says where we are (its header) and the bar says the night and city: no eyebrow, no "Tonight" heading;
-     the page head keeps only the search box. */
-  .hb-app[data-embed] .hb-master { display:flex; flex-direction:column; }
-  .hb-app[data-embed] .hb-master > * { order:3; }
-  .hb-app[data-embed] .hb-kpis { order:1; }
-  .hb-app[data-embed] .hb-pagehead { order:2; margin:2px 0 10px; justify-content:flex-end; }   /* search sits just above the list */
-  .hb-app[data-embed] .hb-pagehead .hb-crumb, .hb-app[data-embed] .hb-pagehead h1 { display:none; }
-  .hb-app[data-embed] .hb-search input { height:36px; }
-  /* tiles take their own height (no half-empty cards) */
-  .hb-app[data-embed] .hb-kpis { align-items:start; }
-  .hb-app[data-embed] .hb-kpi { min-height:0; }
-  /* the ratings line under the name must be readable, also in dark */
-  .hb-app[data-embed] .hb-rt { font-size:12px; color:var(--text-primary); }
-  .hb-app[data-embed] .hb-rt-s small { font-size:11px; }
-  .hb-app[data-embed] .hb-list { margin-bottom:8px; }
-  .hb-app[data-embed] .hb-kpis { grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; }
-  /* every column, with its photo and meter, at any frame width */
-  .hb-app[data-embed] .hb-avatar, .hb-app[data-embed] .hb-meter { display:block; }
-  .hb-app[data-embed] .hb-lh, .hb-app[data-embed] .hb-row { grid-template-columns:minmax(0,1fr) 92px 92px 100px 134px 104px 78px; column-gap:10px; padding-left:16px; padding-right:16px; }
-  .hb-app[data-embed] .hb-row { min-height:56px; padding-top:7px; padding-bottom:7px; }
-  /* no "current" stripe: the sheet shows which property is open */
-  .hb-app[data-embed] .hb-row[aria-current="true"] { background:transparent; }
-  .hb-app[data-embed] .hb-row[aria-current="true"]::before { content:none; }
-  .hb-app[data-embed] .hb-row[aria-current="true"]:hover { background:var(--hb-soft); }
-  /* the scoreboard: a sheet from the right, over a dimmed list */
-  .hb-app[data-embed] .hb-detail { display:none; position:fixed; top:0; right:0; bottom:0; width:min(440px, 92vw); max-height:none; z-index:90; border-radius:0; border-width:0 0 0 1px; box-shadow:-24px 0 48px -16px rgb(26 22 51 / .35); }
-  .hb-app[data-embed] .hb-main[data-phone-open] .hb-detail { display:block; }
-  .hb-app[data-embed] .hb-main[data-phone-open] .hb-scrim { display:block; position:fixed; inset:0; z-index:85; border:0; padding:0; background:rgb(26 22 51 / .55); backdrop-filter:blur(2px); cursor:pointer; }
-  .hb-app[data-embed] .hb-back { display:inline-flex; align-items:center; gap:4px; position:absolute; left:14px; top:14px; z-index:3; height:34px; padding:0 14px 0 9px; border:0; border-radius:999px; background:rgb(255 255 255 / .96); font-size:13px; font-weight:700; color:#1a1633; box-shadow:0 4px 14px rgb(26 22 51 / .25); cursor:pointer; }
-}
-@media (min-width:861px) and (max-width:1040px) {
-  .hb-app[data-embed] .hb-kpis { grid-template-columns:1fr 1fr; }
-}
-/* the few plum colours written into the rules above */
-:root[data-embed="1"] .hb-hero::after { background:linear-gradient(180deg, rgb(26 22 51 / .06) 0%, rgb(26 22 51 / .22) 42%, rgb(26 22 51 / .82) 100%); }
-:root[data-embed="1"] .hb-pill-solid { color:var(--embed-accent); box-shadow:0 4px 14px rgb(26 22 51 / .28); }
-:root[data-embed="1"] .hb-chip[data-best] { box-shadow:0 10px 20px -12px rgb(15 157 110 / .6); }

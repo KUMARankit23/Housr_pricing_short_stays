@@ -88,16 +88,16 @@ interface PropertyBoardProps {
   night: string;
   /** Rooms come from the bookings sheet: still loading, or could not be read. */
   roomsState: 'ready' | 'loading' | 'error';
-  /** On phones the board covers the screen; this closes it. */
+  /** The board is a sheet over the list (the whole screen on phones); this closes it. */
   onBack: () => void;
-  /** The word on that button: "Back" (phones), "Close" (the sheet in embed mode). */
+  /** The word on that button: "Close" (the sheet), "Back" (phones). */
   backLabel?: string;
   onPriceDetails: () => void;
   onHotel: (competitor: Competitor) => void;
   onReviews: () => void;
 }
 
-/** The right-hand scoreboard of one property: its three prices, nearby hotels, rooms and guest rating. */
+/** The scoreboard of one property (a sheet from the right): its three prices, nearby hotels, rooms and guest rating. */
 export const PropertyBoard: React.FC<PropertyBoardProps> = ({ row, night, roomsState, onBack, backLabel = 'Back', onPriceDetails, onHotel, onReviews }) => {
   const { property, cells, cheapest, cheapestSite, rooms } = row;
 
