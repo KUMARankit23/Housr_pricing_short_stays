@@ -146,13 +146,11 @@
    key-takeaways bar, page banner, numbered panels, table headers.
    Presentation only; tokens above still drive every colour.
    ===================================================================== */
-:root { --panel-title:#8A2350; --panel-num-bg:var(--brand-blush); --panel-num-fg:#A3203A; --th-fg:#A3203A; }
-:root[data-theme="dark"] { --panel-title:#F7A3C0; --panel-num-fg:#FFC2C9; --th-fg:#F7A3AD; }
+:root { --panel-title:var(--action-text); --panel-num-bg:var(--bg-selected); --panel-num-fg:var(--action-text); --th-fg:var(--text-muted); }
 
 /* Sidebar */
 .nav-group-label { margin:10px 12px 6px; font-size:11px; font-weight:var(--weight-bold); letter-spacing:.12em; text-transform:uppercase; color:var(--brand-teal); }
 .nav-link-active { background:var(--brand-lilac); color:var(--brand-purple); box-shadow:inset 0 0 0 1.5px color-mix(in srgb, var(--brand-purple) 55%, transparent); }
-:root[data-theme="dark"] .nav-link-active { color:#EBC8ED; }
 
 /* Header */
 .app-topbar { border-bottom:1px solid var(--border-default); background:color-mix(in srgb, var(--bg-surface-1) 88%, transparent); backdrop-filter:blur(12px); }
@@ -291,7 +289,7 @@
 .row-open:hover .simple-prop-name, .row-open:hover { text-decoration:underline; text-underline-offset:3px; }
 
 /* Detail panel (slides in from the right) */
-.detail-backdrop { position:fixed; inset:0; z-index:60; display:flex; justify-content:flex-end; background:rgba(36,26,36,.35); animation:detail-fade .15s ease-out; }
+.detail-backdrop { position:fixed; inset:0; z-index:60; display:flex; justify-content:flex-end; background:rgb(26 22 51 / .45); animation:detail-fade .15s ease-out; }
 .detail-panel { display:flex; flex-direction:column; width:min(560px, 100vw); height:100%; background:var(--bg-canvas); box-shadow:var(--shadow-lg); animation:detail-slide .2s ease-out; }
 .detail-head { display:flex; align-items:center; gap:12px; padding:16px 20px; background:var(--bg-surface-1); border-bottom:1px solid var(--border-default); }
 .detail-title { font-size:var(--text-lg); font-weight:var(--weight-extrabold); color:var(--text-primary); }
@@ -349,11 +347,11 @@
 .page-banner { --banner-shade:linear-gradient(90deg, rgb(26 16 26 / .86) 0%, rgb(26 16 26 / .55) 34%, rgb(26 16 26 / .08) 62%, transparent 100%),
     linear-gradient(0deg, rgb(26 16 26 / .45) 0%, transparent 45%);
   position:relative; overflow:hidden; display:flex; align-items:flex-end; min-height:168px; padding:22px 26px; border-radius:22px;
-  background-color:#2B1630; background-size:cover; background-position:center 45%; background-repeat:no-repeat;
-  box-shadow:0 18px 40px -22px rgb(43 22 48 / .55), inset 0 -2px 0 rgb(185 139 94 / .55); }
+  background-color:#1a1633; background-size:cover; background-position:center 45%; background-repeat:no-repeat;
+  box-shadow:0 18px 40px -22px rgb(26 22 51 / .45); }
 @media (min-width:1024px) { .page-banner { min-height:196px; } }
 .banner-chip { position:absolute; top:14px; right:14px; display:inline-flex; align-items:center; gap:5px; padding:5px 11px; border-radius:var(--radius-full);
-  background:rgb(255 255 255 / .9); color:#241A24; font-size:11px; font-weight:var(--weight-bold); letter-spacing:.02em; box-shadow:0 4px 14px rgb(0 0 0 / .18); backdrop-filter:blur(6px); }
+  background:rgb(255 255 255 / .9); color:#1a1633; font-size:11px; font-weight:var(--weight-bold); letter-spacing:.02em; box-shadow:0 4px 14px rgb(0 0 0 / .18); backdrop-filter:blur(6px); }
 .page-banner-text { position:relative; z-index:1; margin:0; max-width:560px; color:rgb(255 255 255 / .86); font-size:var(--text-sm); line-height:21px; text-shadow:0 1px 2px rgb(0 0 0 / .35); }
 .page-banner-text strong { display:block; margin-bottom:2px; color:#fff; font-size:24px; line-height:30px; font-weight:var(--weight-extrabold); letter-spacing:-.01em; }
 .page-banner-text strong + span { display:block; }
@@ -387,9 +385,9 @@ main table tfoot td, main table tr.total-row td { font-weight:var(--weight-bold)
 article > .card-cover { margin:-20px -20px 16px; }
 .card-interactive:hover .property-cover img, .lift:hover .property-cover img, .lift:hover .property-avatar img { transform:scale(1.04); }
 
-/* Premium finish: warmer hairlines, softer depth, a calmer sidebar */
+/* Premium finish: soft hairlines, softer depth, a calmer sidebar */
 :root, :root[data-theme="light"] {
-  --shadow-sm:0 1px 2px rgb(36 26 36 / .04), 0 6px 18px -10px rgb(76 30 60 / .14), 0 0 0 1px var(--border-default);
+  --shadow-sm:0 1px 2px rgb(26 22 51 / .04), 0 6px 18px -10px rgb(26 22 51 / .12), 0 0 0 1px var(--border-default);
 }
 .card, .lift { border-radius:20px; }
 aside[aria-label="Primary navigation"] { background:linear-gradient(180deg, var(--bg-surface-1) 0%, color-mix(in srgb, var(--bg-surface-1) 92%, var(--brand-blush)) 100%); }
@@ -413,3 +411,44 @@ aside[aria-label="Primary navigation"] { background:linear-gradient(180deg, var(
 .cell-link { position:relative; z-index:1; text-decoration:underline; text-underline-offset:2px; }
 .cell-link:hover { color:var(--text-primary); }
 .cell-link:focus-visible { outline:2px solid var(--focus-ring, var(--action-bg)); outline-offset:2px; border-radius:4px; }
+
+/* =====================================================================
+   THE THREE TABLES (Prices / Competitors / Reviews) at desktop widths: the same density as the
+   Home list and the founder dashboard's "Short-stay pricing" tab. Small-caps grey headers,
+   13 px rows, a small photo, the lowest price as a small green tag. Phones keep the larger text.
+   ===================================================================== */
+@media (min-width:861px) {
+  .simple-page { max-width:none; margin:0; padding:18px 20px 28px; gap:12px; }
+  .simple-note { margin:0 4px; font-size:12px; line-height:17px; color:var(--text-muted); }
+  .simple-table-wrap, .simple-card, .stay-bar { border:1px solid var(--border-subtle); border-radius:18px; box-shadow:var(--hb-sh, var(--shadow-sm)); }
+  .simple-table { font-size:13.5px; }
+  .simple-table thead th { height:34px; padding:0 16px; font-size:10px !important; white-space:nowrap; border-bottom-color:var(--border-subtle); }
+  .simple-table tbody th, .simple-table tbody td { padding:7px 16px; }
+  .simple-table-compact tbody th, .simple-table-compact tbody td { padding:6px 16px; }
+  .simple-prop { gap:9px; }
+  .simple-prop .property-avatar { width:30px; height:30px; border-radius:9px; }
+  .simple-prop-name { font-size:13px; letter-spacing:-.01em; line-height:1.25; }
+  .simple-prop-city { font-size:11.5px; line-height:1.3; }
+  .row-open { min-height:40px; }
+  .site-ratings { margin-top:2px; gap:0 8px; font-size:11.5px; }
+  .price-tag { min-width:0; padding:2px 7px; border-radius:8px; gap:0; }
+  .price-tag-amount { font-size:13.5px; font-weight:var(--weight-bold); letter-spacing:-.005em; }
+  .price-tag[data-cheapest] .price-tag-amount { font-weight:var(--weight-extrabold); }
+  .price-tag-flag { font-size:9.5px; line-height:12px; }
+  .stars-value { gap:5px; font-size:15px; }
+  .stars-value svg { width:14px; height:14px; }
+  .stars-out { font-size:11.5px; }
+  .stars-count { font-size:11px; }
+  .simple-card-title { gap:10px; padding:10px 16px; font-size:15px; border-bottom-color:var(--border-subtle); }
+  .simple-card-title .property-avatar { width:30px; height:30px; border-radius:9px; }
+  .rooms-band { margin:10px 16px 4px; padding:8px 12px; }
+  .rooms-band-figures dd { font-size:16px; }
+  /* The night card: the slim bar above already has the night; this keeps the day strip and the count, smaller. */
+  .stay-bar .brand-bar { display:none; }
+  .stay-bar .stay-bar-head { padding:10px 16px; gap:12px; }
+  .stay-bar .stay-bar-icon { width:36px; height:36px; border-radius:11px; }
+  .stay-bar .stay-bar-icon svg { width:18px; height:18px; }
+  .stay-bar .stay-bar-date { font-size:16px; line-height:22px; }
+  .stay-bar .stay-bar-strip { padding:8px 16px; }
+}
+
