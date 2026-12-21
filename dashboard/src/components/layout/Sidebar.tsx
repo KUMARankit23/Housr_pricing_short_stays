@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Home, LayoutGrid, LogOut, Moon, RefreshCw, Sun } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Home, TrendingUp, LayoutGrid, LogOut, Moon, RefreshCw, Sun } from 'lucide-react';
 import { HousrLogo } from '../brand/HousrLogo';
 import { BetaBadge } from '../ui/BetaBadge';
 import { useTheme } from '../../hooks/useTheme';
@@ -10,7 +10,7 @@ import { useCompSets } from '../../hooks/useCompSets';
 import { authService } from '../../services/authService';
 import { newestCapture } from './LastFetched';
 import { CITIES, TRACKED_PROPERTIES, cityOfProperty } from '../../lib/portfolio';
-import { HOME_PAGE, MAIN_TABS, MORE_GROUPS, PAGES, type PageId } from '../../lib/pageMeta';
+import { FORECAST_PAGE, HOME_PAGE, MAIN_TABS, MORE_GROUPS, PAGES, type PageId } from '../../lib/pageMeta';
 import { formatDay, relativeDayLabel } from '../../lib/stayDate';
 import { usePhone } from '../../hooks/usePhone';
 
@@ -126,7 +126,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
   const filter = usePropertyFilter();
   const { theme, toggleTheme } = useTheme();
   const phone = usePhone();
-  const onMorePage = currentPage !== HOME_PAGE;
+  const onMorePage = currentPage !== HOME_PAGE && currentPage !== FORECAST_PAGE;
   const [moreOpen, setMoreOpen] = useState(onMorePage);
   /** Start over: Home, all cities, all properties, tonight. */
   const goHome = () => {
@@ -153,14 +153,27 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
         type="button"
         className="hb-home"
         onClick={goHome}
-        aria-current={onMorePage ? undefined : 'page'}
+        aria-current={currentPage === HOME_PAGE ? 'page' : undefined}
         title="Home: tonight, all cities"
       >
         <Home aria-hidden="true" size={16} />
         <span>Home</span>
       </button>
+      {/* No room on the phone bar: there it is the first line under "More". */}
+      {!phone && (
+        <button
+          type="button"
+          className="hb-home"
+          onClick={() => onPageChange(FORECAST_PAGE)}
+          aria-current={currentPage === FORECAST_PAGE ? 'page' : undefined}
+          title="Our prices for the next 10 nights"
+        >
+          <TrendingUp aria-hidden="true" size={16} />
+          <span>Forecast</span>
+        </button>
+      )}
 
-      {phone && <NightStepper />}
+      {phone && currentPage !== FORECAST_PAGE && <NightStepper />}
       {phone && <CityList />}
 
       <nav className="hb-more" aria-label="More pages">
@@ -171,6 +184,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPage, onPageChange, onR
         </button>
         {moreOpen && (
           <div className="hb-morelist">
+            {phone && (
+              <button type="button" className="hb-morelink" aria-current={currentPage === FORECAST_PAGE ? 'page' : undefined} onClick={() => onPageChange(FORECAST_PAGE)}>
+                {PAGES[FORECAST_PAGE].label}
+              </button>
+            )}
             {MORE_LIST.map(group => (
               <div key={group.title} role="group" aria-label={group.title}>
                 <p className="hb-moregroup">{group.title}</p>

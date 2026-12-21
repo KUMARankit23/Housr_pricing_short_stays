@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nextHistory } from '../useNavHistory';
-import { HOME_PAGE, MAIN_TABS, MORE_GROUPS, MORE_PAGES, PAGE_IDS, PAGES, pageFromHash } from '../../lib/pageMeta';
+import { FORECAST_PAGE, HOME_PAGE, MAIN_TABS, MORE_GROUPS, MORE_PAGES, PAGE_IDS, PAGES, pageFromHash } from '../../lib/pageMeta';
 
 describe('nextHistory', () => {
   it('pushes new pages, pops on a step back, ignores repeats', () => {
@@ -26,11 +26,11 @@ describe('pageMeta', () => {
     }
   });
 
-  it('has Home, three simple tables and every other page under More, once', () => {
+  it('has Home, Forecast, three simple tables and every other page under More, once', () => {
     expect(MAIN_TABS).toEqual(['prices', 'comps', 'reviews']);
     expect(MAIN_TABS.map(id => PAGES[id].label)).toEqual(['Prices', 'Competitors', 'Reviews']);
     expect(MORE_PAGES).toEqual(MORE_GROUPS.flatMap(g => g.pages));
-    expect([HOME_PAGE, ...MAIN_TABS, ...MORE_PAGES].sort()).toEqual([...PAGE_IDS].sort());
+    expect([HOME_PAGE, FORECAST_PAGE, ...MAIN_TABS, ...MORE_PAGES].sort()).toEqual([...PAGE_IDS].sort());
     expect(new Set(MORE_PAGES).size).toBe(MORE_PAGES.length);
     expect(MORE_GROUPS.map(g => g.title)).toEqual(['Charts & analysis', 'Data & setup']);
   });

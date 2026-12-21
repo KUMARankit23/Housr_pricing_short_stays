@@ -22,11 +22,12 @@ import { StayDateProvider } from './hooks/useStayDate'
 import { PropertyFilterProvider } from './hooks/usePropertyFilter'
 import { PropertyFilterBar } from './components/layout/PropertyFilterBar'
 import type { PriceGapRow } from './lib/metrics'
-import { HOME_PAGE, MAIN_TABS, PAGES, isPageId, pageFromHash, type PageId } from './lib/pageMeta'
+import { FORECAST_PAGE, HOME_PAGE, MAIN_TABS, PAGES, isPageId, pageFromHash, type PageId } from './lib/pageMeta'
 import { SimplePrices } from './pages/SimplePrices'
 import { SimpleCompetitors } from './pages/SimpleCompetitors'
 import { SimpleReviews } from './pages/SimpleReviews'
 import { Home } from './pages/Home'
+import { Forecast } from './pages/Forecast'
 import './styles/home.css'
 import { useNavHistory } from './hooks/useNavHistory'
 import './App.css'
@@ -83,6 +84,8 @@ const App: FC = () => {
     switch (currentPage) {
       case 'home':
         return <Home onOpenPage={handlePageChange} />
+      case 'forecast':
+        return <Forecast />
       case 'prices':
         return <SimplePrices />
       case 'comps':
@@ -165,7 +168,7 @@ const App: FC = () => {
           (in the frame, the founder page's own sidebar does that), one slim bar on top with the
           night, the city and the last check, the page under it. */}
       {!embed && <Sidebar currentPage={currentPage} onPageChange={handlePageChange} onRefresh={handleRefresh} onSignOut={handleSignOut} />}
-      {(embed || !phone) && <TopBar />}
+      {(embed || !phone) && <TopBar hideNight={currentPage === FORECAST_PAGE} />}
       {currentPage === HOME_PAGE ? (
         <main className="hb-body">
           <PropertyFilterBar currentPage={currentPage} onPageChange={handlePageChange} />
@@ -177,7 +180,7 @@ const App: FC = () => {
           <PropertyFilterBar currentPage={currentPage} onPageChange={handlePageChange} />
           <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {/* The simple tables skip the banner: just the page itself. */}
-            {!MAIN_TABS.includes(page.id) && <PageIntro key={page.id} page={page} />}
+            {page.id !== FORECAST_PAGE && !MAIN_TABS.includes(page.id) && <PageIntro key={page.id} page={page} />}
             {renderPage()}
           </main>
         </div>

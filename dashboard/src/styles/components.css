@@ -452,3 +452,20 @@ aside[aria-label="Primary navigation"] { background:linear-gradient(180deg, var(
   .stay-bar .stay-bar-strip { padding:8px 16px; }
 }
 
+
+/* Forecast: our prices for the next 10 nights. The dates and the website names stay in view. */
+.forecast-page { max-width:1400px; }
+.forecast-wrap { max-height:calc(100vh - 210px); min-height:320px; overflow:auto; border-radius:var(--radius-lg); background:var(--bg-surface-1); box-shadow:var(--shadow-sm); }
+.forecast-table { width:100%; border-collapse:separate; border-spacing:0; font-size:var(--text-sm); font-variant-numeric:tabular-nums; }
+.forecast-table th, .forecast-table td { padding:7px 10px; border-bottom:1px solid var(--border-subtle); text-align:right; white-space:nowrap; }
+.forecast-table thead th { position:sticky; top:0; z-index:2; background:var(--bg-table-header); color:var(--text-muted); font-weight:var(--weight-bold); }
+.forecast-table .forecast-site { position:sticky; left:0; z-index:1; text-align:left; background:var(--bg-surface-1); color:var(--text-secondary); font-weight:var(--weight-semibold); }
+.forecast-table thead .forecast-site { z-index:3; background:var(--bg-table-header); }
+.forecast-prop th { padding-top:12px; text-align:left; background:var(--bg-table-header); color:var(--text-primary); font-size:var(--text-md); font-weight:var(--weight-bold); }
+.forecast-prop th span { position:sticky; left:10px; }
+.forecast-prop small { margin-left:4px; font-size:var(--text-sm); font-weight:var(--weight-medium); color:var(--text-muted); }
+.forecast-table td b { display:block; font-weight:var(--weight-bold); color:var(--text-primary); }
+.forecast-table td small { display:block; font-size:11px; color:var(--text-muted); }
+.forecast-table td:not([data-kind="price"]) b { font-weight:var(--weight-medium); color:var(--text-muted); }
+.forecast-table td[data-cheapest] { background:var(--brand-mint); }
+.forecast-table td[data-cheapest] b { color:var(--brand-teal); }

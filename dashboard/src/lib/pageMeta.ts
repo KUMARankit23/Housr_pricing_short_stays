@@ -10,6 +10,7 @@
  */
 export const PAGE_IDS = [
   'home',
+  'forecast',
   'prices',
   'comps',
   'reviews',
@@ -51,6 +52,8 @@ export const bannerUrl = (n: BannerPhoto) => `/brand/banners/housr-${n}.webp`;
 
 /** The page shown when none is chosen. */
 export const HOME_PAGE: PageId = 'home';
+/** Our prices for the next nights; its own button in the sidebar, right under Home. */
+export const FORECAST_PAGE: PageId = 'forecast';
 /** The three simple tables (first group under "More"). */
 export const MAIN_TABS: PageId[] = ['prices', 'comps', 'reviews'];
 /** Everything else, in the "More" menu, in groups. */
@@ -66,6 +69,12 @@ export const PAGES: Record<PageId, PageMeta> = {
     description: 'prices, nearby hotels, rooms and guest rating for one night.',
     banner: 1, bannerProperty: 'Housr 78 Madhapur',
     takeaways: ['Pick a night in the bar on top.', 'Click a property to see its numbers.']
+  },
+  forecast: {
+    id: 'forecast', label: 'Forecast', title: 'Forecast', hint: 'Our next 10 nights',
+    description: 'our prices for the next 10 nights on every website.',
+    banner: 1, bannerProperty: 'Housr 78 Madhapur',
+    takeaways: ['Each column is one night. Green = the cheapest website that night.']
   },
   prices: {
     id: 'prices', label: 'Prices', title: 'Prices', hint: 'What we cost',
